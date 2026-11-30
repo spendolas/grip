@@ -2,7 +2,7 @@
 
 157 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
 
-**Figma Plugin API coverage:** through plugin update 141 (Oct 15, 2026) and `@figma/plugin-typings` 1.142.0. <!-- figma-api-coverage: update=141 typings=1.142.0 --> The weekly API-updates check reads the marker in this line as its baseline — bump both numbers in the same commit whenever support for newly shipped Plugin API features lands.
+**Figma Plugin API coverage:** through plugin update 143 (Nov 18, 2026) and `@figma/plugin-typings` 1.143.0. <!-- figma-api-coverage: update=143 typings=1.143.0 --> The weekly API-updates check reads the marker in this line as its baseline — bump both numbers in the same commit whenever support for newly shipped Plugin API features lands.
 
 Phase 3 merged 19 clusters of "N verbs on one object" into single op-enum-dispatched tools — the former per-verb tools no longer exist as standalone entries below; call them via the merged tool's `op`/`target` discriminator (e.g. `group {op:'group'|'ungroup', nodeId(s)}`, `bind_to_variable {target:'property'|'paint'|'effect'|'layout_grid', ...}`, `timer {op:'start'|'stop'|'pause'|'resume'}`). Per-op params are in `grip_capabilities {tool:'<name>'}`.
 
@@ -338,8 +338,9 @@ Set a variable's value for a mode.
 Merged: bind a node field/paint/effect/layout-grid to a variable, dispatched on `target`.
 - `target: 'property'` — `{ target, nodeId, field (e.g. 'cornerRadius', 'paddingTop', 'characters', 'height'), variableId }` → `{ success: true }`. Whole-property binding. For per-paint color binding (the common "fill = my-color-variable" case), use `target: 'paint'` instead.
 - `target: 'paint'` — `{ target, nodeId, variableId, paintField ('fills'|'strokes', default 'fills'), paintIndex (default 0), field (default 'color') }` → `{ success: true, paintIndex, field }`. Binds a single paint's color (or other bindable paint field) to a COLOR variable; the node's `fills`/`strokes` array gets a new paint at the same index with the binding applied.
-- `target: 'effect'` — bind a bindable effect field to a variable.
-- `target: 'layout_grid'` — bind a bindable layout-grid field to a variable.
+- `target: 'effect'` — `{ target, nodeId, effectIndex (default 0), field, variableId }` → `{ success: true }`. Binds one bindable effect field to a variable.
+- `target: 'layout_grid'` — `{ target, nodeId, gridIndex (default 0), field, variableId }` → `{ success: true }`. Binds one bindable layout-grid field to a variable.
+- **Unbind** (every target): pass `unbind: true` (or `variableId: null`) instead of a variable; the result carries `unbound: true`. On effects and layout grids only the named `field` is cleared and other bound fields on the same effect/grid stay bound (Figma update 143; before it, Figma cleared every binding on the item).
 
 ### `variable_collection`
 Merged: create/delete a local variable collection, dispatched on `op`.
@@ -843,6 +844,7 @@ Merged: apply/remove Motion animation styles on a node and manage CUSTOM animati
 ### `manual_keyframe_track`
 Merged: apply/remove a manual keyframe track, dispatched on `op`.
 - `op: 'apply'` — `{ op, nodeId, field, track }`. `field` = `{type:'PROPERTY', name}` or `{type:'INDEXED_ITEM', collection:'effects', index, field:'RADIUS'|'COLOR'|'SPREAD'|…}`; `track` = `{ keyframes:[{ timelinePosition, value:{type:'FLOAT', value}, easing? }] }`. Node needs a timeline (apply a preset first) and the referenced item must exist.
+  3D (beta, update 142): `{type:'PROPERTY', name:'TRANSFORM_3D_TRANSLATION_Z'|'TRANSFORM_3D_ROTATION_X'|'TRANSFORM_3D_ROTATION_Y'|'TRANSFORM_3D_ROTATION_Z'|'SCENE_3D_PERSPECTIVE'}`, FLOAT values (degrees for rotations, px for Z and perspective, perspective >= 0). 3D tracks need a `FIXED_ORDER` `transform3d` on the node first (see **3D transforms**).
 - `op: 'remove'` — `{ op, nodeId, field }` (same `field` descriptor).
 ### `set_timeline_duration` — `{ nodeId, timelineId, duration }` (seconds). `timelineId` from `get_animations` `timelines[].id`.
 ### `spring_to_normalized` — `{ spring }` → `figma.motion.physicalSpringToNormalized`.
@@ -855,6 +857,16 @@ Merged: apply/remove a manual keyframe track, dispatched on `op`.
   - `layoutWrap`: `'NO_WRAP'|'WRAP'` — `WRAP` is valid on `layoutMode: 'VERTICAL'` (Update 140) as well as `'HORIZONTAL'`; set `layoutMode` first (Figma throws if the frame has no HORIZONTAL/VERTICAL auto-layout).
   - `NOISE`/`TEXTURE` effects carry an optional read-only-in-practice `noiseSizeVector: { x, y }` (per-axis size; `x` must equal `noiseSize`). The generic effect serializer already emits it as `{x, y}`. A NOISE effect needs `noiseSize` (a number); `noiseSizeVector` can be set alongside it, and `blendMode`/`opacity` are rejected on NOISE.
 ### `transform_group` — `{ nodeIds, parentId?, index?, transformModifiers? }`. Wraps nodes in a `TRANSFORM_GROUP`; `transformModifiers` is an array (default `[]`).
+
+## 3D transforms (Figma update 142, beta)
+
+Figma marks these APIs beta, subject to change. All three ride `set_node_property` (and `create_node`/`create_tree` `props`) and come back on reads.
+- `transform3d` — `{ type:'FIXED_ORDER', translateZ, rotateX, rotateY, rotateZ, backfaceVisible?, visible? }` (px for `translateZ`, degrees for rotations, applied translateZ → rotateX → rotateY → rotateZ) or `{ type:'NONE' }` to remove. A `FREEFORM` transform (from an import) can be read but not assigned. On shapes, text, frames, components, instances, groups and slides.
+- `transformOrigin` — `{ x:{ unit:'PERCENT'|'PIXELS', value }, y:{ unit, value } }`; default 50% on both axes.
+- `scene3d` — `{ perspective, preserve3d, visible? }` or `null`, on FRAME / COMPONENT / INSTANCE: the shared perspective (px; `-1` = none) and whether the children share one 3D space. While `preserve3d` is true the container's own opacity, blend mode, effects and clipping do not render (put those on a flat ancestor). An instance inherits its main component's scene; `null` opts it out.
+- **Reads** — a full read includes each of the three only when it differs from its default (no transform, centred origin, no scene), so ordinary payloads do not grow; name them in `properties` to always get them.
+- **Animate** — `manual_keyframe_track` with the `TRANSFORM_3D_*` and `SCENE_3D_PERSPECTIVE` property names.
+- **Copy** — `copy_between_files` carries them (except a `FREEFORM` transform, which cannot be assigned).
 
 ## Color spaces (Figma update 141)
 

@@ -2,6 +2,14 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.12.0
+
+**Agents can now rotate layers in 3D and clear a single variable binding. Update the plugin too.**
+
+- **3D transforms (Figma beta).** `set_node_property` takes `transform3d` (Z translation and X/Y/Z rotation), `transformOrigin` and `scene3d` (perspective and shared 3D space on frames, components and instances), and reads return them when they are set. `manual_keyframe_track` documents the new 3D Motion fields, and `copy_between_files` copies 3D settings along. Figma marks these APIs beta, so they may change.
+- **Unbind a variable.** `bind_to_variable` takes `unbind: true` (or `variableId: null`) for every target. On effects and layout grids only the named field is cleared; other bindings on the same effect or grid stay.
+- **Plugin.** Both need the new plugin. Older plugins keep working with this bridge for everything else.
+
 ## 0.11.0
 
 **Agents can now work with several open Figma files at once: aim a single call at any file, and copy layers from one file to another. Update the plugin too.**

@@ -20,4 +20,8 @@ const snp = toolDetail('set_node_property');
 for (const k of ['counterAxisAlignContent', 'maskType', 'handleMirroring', 'numberOfFixedChildren', 'overlayPositionType', 'absoluteTransform', 'absoluteRenderBounds', 'fillGeometry', 'strokeGeometry', 'PATTERN']) {
   assert.ok(snp.detail.includes(k), `set_node_property detail should mention ${k}`);
 }
+// 3D transforms (Figma update 142) and per-field unbind (update 143) are documented.
+for (const k of ['transform3d', 'transformOrigin', 'scene3d', 'FIXED_ORDER']) assert.ok(snp.detail.includes(k), `set_node_property detail should mention ${k}`);
+assert.ok(/unbind:true/.test(toolDetail('bind_to_variable').detail), 'bind_to_variable detail documents unbind');
+assert.ok(/TRANSFORM_3D_ROTATION_Y/.test(toolDetail('manual_keyframe_track').detail), 'manual_keyframe_track detail documents the 3D fields');
 console.log('layout-shape OK');

@@ -1,13 +1,13 @@
 {
   "name": "grip-plugin",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "scripts": {
     "build": "node ../../scripts/gen-flavour.mjs && tsc && node ../../scripts/build-shell.mjs",
     "dev": "node ../../scripts/gen-flavour.mjs && tsc --watch"
   },
   "devDependencies": {
-    "@figma/plugin-typings": "^1.142.0",
+    "@figma/plugin-typings": "^1.143.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.5.0"
   },

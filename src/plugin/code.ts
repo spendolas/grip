@@ -662,6 +662,18 @@ async function serializeNode(
   if (want('width') && 'width' in node) out.width = sn.width;
   if (want('height') && 'height' in node) out.height = sn.height;
   if (want('rotation') && 'rotation' in node) out.rotation = sn.rotation;
+  // 3D transforms (beta, Plugin API update 142). A full read leaves them out at
+  // their defaults so ordinary payloads do not grow; named in `properties`, they
+  // are always returned.
+  if (want('transform3d') && 'transform3d' in node) {
+    try { const t = sn.transform3d; if (!wantAll || !is3dDefault('transform3d', t)) out.transform3d = t; } catch { /* beta */ }
+  }
+  if (want('transformOrigin') && 'transformOrigin' in node) {
+    try { const t = sn.transformOrigin; if (!wantAll || !is3dDefault('transformOrigin', t)) out.transformOrigin = t; } catch { /* beta */ }
+  }
+  if (want('scene3d') && 'scene3d' in node) {
+    try { const t = sn.scene3d; if (!wantAll || !is3dDefault('scene3d', t)) out.scene3d = t; } catch { /* beta */ }
+  }
   if (want('opacity') && 'opacity' in node) out.opacity = sn.opacity;
   if (want('blendMode') && 'blendMode' in node) out.blendMode = sn.blendMode;
   if (want('isMask') && 'isMask' in node) out.isMask = sn.isMask;
@@ -2051,13 +2063,12 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
     }
     case 'bind_property_to_variable': {
       const node = await getNode(params.nodeId);
-      const v = await figma.variables.getVariableByIdAsync(params.variableId);
-      if (!v) throw new Error(`Variable not found: ${params.variableId}`);
+      const v = await bindVariableOrNull(params);
       const field = String(params.field);
       const sn = node as any;
       if (typeof sn.setBoundVariable === 'function') {
         sn.setBoundVariable(field, v);
-        return { success: true };
+        return { success: true, unbound: v === null };
       }
       throw new Error(`Node ${node.type} does not support setBoundVariable`);
     }
@@ -2914,8 +2925,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const node = await getNode(params.nodeId);
       const sn = node as any;
       if (!('effects' in node)) throw new Error(`Node ${node.type} has no effects`);
-      const v = await figma.variables.getVariableByIdAsync(params.variableId);
-      if (!v) throw new Error(`Variable not found: ${params.variableId}`);
+      const v = await bindVariableOrNull(params);
       const arr = sn.effects as Effect[];
       const idx = typeof params.effectIndex === 'number' ? params.effectIndex : 0;
       if (idx < 0 || idx >= arr.length) throw new Error(`effectIndex ${idx} out of range (${arr.length})`);
@@ -2923,14 +2933,13 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const next = arr.slice();
       next[idx] = updated;
       sn.effects = next;
-      return { success: true };
+      return { success: true, unbound: v === null };
     }
     case 'bind_layout_grid_to_variable': {
       const node = await getNode(params.nodeId);
       const sn = node as any;
       if (!('layoutGrids' in node)) throw new Error(`Node ${node.type} has no layoutGrids`);
-      const v = await figma.variables.getVariableByIdAsync(params.variableId);
-      if (!v) throw new Error(`Variable not found: ${params.variableId}`);
+      const v = await bindVariableOrNull(params);
       const arr = sn.layoutGrids as LayoutGrid[];
       const idx = typeof params.gridIndex === 'number' ? params.gridIndex : 0;
       if (idx < 0 || idx >= arr.length) throw new Error(`gridIndex ${idx} out of range (${arr.length})`);
@@ -2938,7 +2947,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const next = arr.slice();
       next[idx] = updated;
       sn.layoutGrids = next;
-      return { success: true };
+      return { success: true, unbound: v === null };
     }
     case 'set_explicit_variable_mode': {
       const node = await getNode(params.nodeId);
@@ -3999,8 +4008,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const sn = node as any;
       const paintField: 'fills' | 'strokes' = params.paintField === 'strokes' ? 'strokes' : 'fills';
       if (!(paintField in node)) throw new Error(`Node ${node.type} has no ${paintField}`);
-      const v = await figma.variables.getVariableByIdAsync(params.variableId);
-      if (!v) throw new Error(`Variable not found: ${params.variableId}`);
+      const v = await bindVariableOrNull(params);
       const arr = sn[paintField];
       if (arr === figma.mixed) throw new Error(`${paintField} is mixed; specify a single paint by re-setting`);
       const paints = arr as Paint[];
@@ -4011,7 +4019,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const next = paints.slice();
       next[idx] = updated;
       sn[paintField] = next;
-      return { success: true, paintIndex: idx, field };
+      return { success: true, paintIndex: idx, field, unbound: v === null };
     }
 
     // ---------- text range ----------
@@ -4304,6 +4312,16 @@ function asIds(v: unknown): string[] {
   return coerced.filter((x): x is string => typeof x === 'string');
 }
 
+// bind_to_variable: `unbind:true` or `variableId:null` clears the field's binding
+// (Figma passes null to setBoundVariable*). Since Plugin API update 143 a null on
+// an effect or layout grid clears only that field, not every binding on the item.
+async function bindVariableOrNull(params: any): Promise<Variable | null> {
+  if (params.unbind === true || params.variableId === null) return null;
+  const v = await figma.variables.getVariableByIdAsync(params.variableId);
+  if (!v) throw new Error(`Variable not found: ${params.variableId}`);
+  return v;
+}
+
 // ---------- property setter ----------
 
 // Properties grouped by validation rule. A "passthrough" prop means we
@@ -4348,6 +4366,9 @@ const PASSTHROUGH_PROPS = new Set([
   'gridChildHorizontalAlign', 'gridChildVerticalAlign',
   // Figma Draw dynamic strokes (brush/variable-width profiles, assigned as-is).
   'complexStrokeProperties', 'variableWidthStrokeProperties',
+  // 3D transforms (beta, Plugin API update 142): transform3d {type:'FIXED_ORDER'|'NONE',...},
+  // transformOrigin {x:{unit,value}, y:{unit,value}}, scene3d {perspective, preserve3d, visible?} | null.
+  'transform3d', 'transformOrigin', 'scene3d',
 ]);
 
 async function applyProperty(node: SceneNode, property: string, value: any) {
@@ -5066,7 +5087,7 @@ async function upsertStyle(params: any): Promise<{ id: string; name: string }> {
 // logs a warning on mismatch so stale-cached plugin code (a known Figma
 // Desktop caching behavior) surfaces immediately instead of returning
 // "unknown method" or stalling on missing handlers.
-const PLUGIN_VERSION = '0.11.0';
+const PLUGIN_VERSION = '0.12.0';
 
 // The oldest bridge this plugin works with. Sent in `hello` (ui.html forwards the
 // full hello). Informational for now: a bridge that sees minBridge > its own
@@ -5089,6 +5110,19 @@ const MIN_BRIDGE_PROTOCOL = 1;
 
 // ---------- cross-file copy (bridge tool copy_between_files) ----------
 // ---- grip:copy-tree begin (test/copy-tree.mjs runs this block against a fake figma) ----
+// Default values of the 3D transform props (Plugin API update 142): a node with no
+// 3D transform, a centred origin, no scene.
+// (Here so the copy-tree test sees it; serializeNode uses it too.)
+function is3dDefault(key: string, v: any): boolean {
+  if (v == null) return true;
+  if (key === 'transform3d') return v.type === 'NONE';
+  if (key === 'transformOrigin') {
+    const c = (a: any) => a && a.unit === 'PERCENT' && a.value === 50;
+    return c(v.x) && c(v.y);
+  }
+  return false;
+}
+
 // The bridge copies a subtree from one open file to another without the payload
 // ever reaching the model: export_tree (source) -> the bridge moves image bytes
 // and rewrites references -> import_tree (target). copy_check is the cheap
@@ -5115,6 +5149,7 @@ const COPY_PROPS = [
   'textAlignHorizontal', 'textAlignVertical', 'paragraphSpacing', 'paragraphIndent', 'textTruncation', 'maxLines',
   'leadingTrim', 'textAutoResize',
   'description', 'devStatus',
+  'transformOrigin', 'transform3d', 'scene3d',
 ];
 // Applied after the node is in its parent and its children are built (they need
 // an auto-layout parent, or their own children for HUG).
@@ -5133,7 +5168,8 @@ const COPY_GRID_CHILD_ONLY = ['gridRowSpan', 'gridColumnSpan', 'gridChildHorizon
 // What an instance may override (its layout comes from its main component).
 const COPY_INSTANCE_PROPS = ['visible', 'locked', 'opacity', 'blendMode', 'isMask', 'maskType', 'clipsContent', 'constraints',
   'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius', 'cornerSmoothing',
-  'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'effects', 'layoutGrids', 'exportSettings'];
+  'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'effects', 'layoutGrids', 'exportSettings',
+  'transformOrigin', 'transform3d', 'scene3d'];
 // Types import_tree can rebuild. INSTANCE becomes a FRAME (detached) unless the
 // bridge mapped its main component to one in the target.
 const COPY_TYPES = new Set([
@@ -5197,6 +5233,12 @@ async function exportTree(params: any): Promise<any> {
     if (vw && !(Array.isArray(vw.variableWidthPoints) && vw.variableWidthPoints.length)) delete spec.props.variableWidthStrokeProperties;
     const cs = spec.props.complexStrokeProperties;
     if (cs && (cs.type === 'BASIC' || !cs.type)) delete spec.props.complexStrokeProperties;
+    // 3D (beta): defaults are not copied, and a FREEFORM (imported) transform
+    // cannot be assigned, so it is left behind.
+    for (const k of ['transform3d', 'transformOrigin', 'scene3d']) {
+      if (k in spec.props && is3dDefault(k, spec.props[k])) delete spec.props[k];
+    }
+    if (spec.props.transform3d?.type === 'FREEFORM') delete spec.props.transform3d;
     scanPaints(spec.props.fills); scanPaints(spec.props.strokes);
     if ('width' in sn) { spec.props.width = sn.width; spec.props.height = sn.height; }
     if ('relativeTransform' in sn) spec.relativeTransform = copyPlain(sn.relativeTransform);

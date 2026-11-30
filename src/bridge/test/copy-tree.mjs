@@ -435,6 +435,34 @@ assert.strictEqual(wire(await A.run('exportTree', { useSelection: true })).roots
   assert.strictEqual(screen.children[0]._main, newChip, 'the copied layers use the copied component');
 }
 
+// ---------------------------------------------------------------- 6c. 3D transforms (Figma update 142, beta)
+{
+  const S = fakeFile({ prefix: 'S3', name: 'Src3d' });
+  const stage = S.add(new S.N('FRAME'), S.page, { name: 'Stage', scene3d: { perspective: 800, preserve3d: true } });
+  const fixed = { type: 'FIXED_ORDER', translateZ: 40, rotateX: 0, rotateY: 30, rotateZ: 0, backfaceVisible: false };
+  const hinge = { x: { unit: 'PIXELS', value: 0 }, y: { unit: 'PERCENT', value: 50 } };
+  const centre = { x: { unit: 'PERCENT', value: 50 }, y: { unit: 'PERCENT', value: 50 } };
+  S.add(new S.N('RECTANGLE'), stage, { name: 'Card', transform3d: fixed, transformOrigin: hinge });
+  S.add(new S.N('RECTANGLE'), stage, { name: 'Imported', transform3d: { type: 'FREEFORM', backfaceVisible: true }, transformOrigin: centre, scene3d: null });
+  S.add(new S.N('RECTANGLE'), stage, { name: 'Flat', transform3d: { type: 'NONE' }, transformOrigin: centre });
+  const e = wire(await S.run('exportTree', { nodeIds: [stage.id] }));
+  const [card3, imported, flat] = e.roots[0].children;
+  eq(e.roots[0].props.scene3d, { perspective: 800, preserve3d: true }, 'the scene is exported');
+  eq(card3.props.transform3d, fixed, 'a FIXED_ORDER transform is exported');
+  eq(card3.props.transformOrigin, hinge, 'a moved origin is exported');
+  for (const k of ['transform3d', 'transformOrigin', 'scene3d']) {
+    assert.ok(!(k in flat.props), `${k} at its default is not exported`);
+    assert.ok(!(k in imported.props), `${k}: FREEFORM, centred origin and null scene are not exported`);
+  }
+  const B = fakeFile({ prefix: 'B3', name: 'Dst3d' });
+  await B.run('importTree', { roots: e.roots });
+  const stageB = B.page.children.find((n) => n.name === 'Stage');
+  eq(stageB.scene3d, { perspective: 800, preserve3d: true }, 'the scene is applied');
+  eq(stageB.children[0].transform3d, fixed, 'the 3D transform is applied');
+  eq(stageB.children[0].transformOrigin, hinge, 'the origin is applied');
+  assert.ok(!('transform3d' in stageB.children[1]), 'a FREEFORM transform is left behind');
+}
+
 // ---------------------------------------------------------------- 7. export describes styles and variables fully
 {
   eq(exp.styles['S:1'].value, { paints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 1 } }] }, 'a style carries its value, so the target can recreate it');
