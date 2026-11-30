@@ -16,9 +16,9 @@ const m = /\/\/ ---- grip:copy-tree begin[^\n]*\n([\s\S]*?)\/\/ ---- grip:copy-t
 assert.ok(m, 'code.js carries the grip:copy-tree block');
 const BLOCK = m[1];
 
-const COMMON = ['visible', 'locked', 'opacity', 'blendMode', 'isMask', 'effects', 'exportSettings', 'constraints'];
+const COMMON = ['visible', 'locked', 'opacity', 'blendMode', 'isMask', 'effects', 'exportSettings', 'constraints', 'transform3d', 'transformOrigin'];
 const GEO = ['fills', 'strokes', 'strokeWeight', 'strokeAlign', 'cornerRadius'];
-const FRAME = ['clipsContent', 'layoutMode', 'paddingTop', 'paddingLeft', 'itemSpacing', 'primaryAxisSizingMode', 'counterAxisSizingMode', 'layoutGrids'];
+const FRAME = ['scene3d', 'clipsContent', 'layoutMode', 'paddingTop', 'paddingLeft', 'itemSpacing', 'primaryAxisSizingMode', 'counterAxisSizingMode', 'layoutGrids'];
 const CHILD = ['layoutAlign', 'layoutGrow', 'layoutPositioning', 'layoutSizingHorizontal', 'layoutSizingVertical'];
 const PROPS = {
   FRAME: [...COMMON, ...GEO, ...FRAME, ...CHILD], COMPONENT: [...COMMON, ...GEO, ...FRAME, ...CHILD, 'description'],
@@ -27,7 +27,7 @@ const PROPS = {
   TEXT: [...COMMON, ...GEO, ...CHILD, 'textAlignHorizontal', 'textAutoResize'], GROUP: [...COMMON, ...CHILD],
   BOOLEAN_OPERATION: [...COMMON, ...GEO, ...CHILD], STICKY: ['visible'], SECTION: ['visible', 'fills'], LINE: [...COMMON, ...GEO, ...CHILD], STAR: [...COMMON, ...GEO, ...CHILD, 'pointCount', 'innerRadius'], POLYGON: [...COMMON, ...GEO, ...CHILD, 'pointCount'], SLICE: ['visible'],
 };
-const DEFAULT = { visible: true, locked: false, opacity: 1, blendMode: 'NORMAL', isMask: false, effects: [], exportSettings: [], constraints: { horizontal: 'MIN', vertical: 'MIN' }, fills: [], strokes: [], strokeWeight: 1, strokeAlign: 'INSIDE', cornerRadius: 0, clipsContent: true, layoutMode: 'NONE', paddingTop: 0, paddingLeft: 0, itemSpacing: 0, primaryAxisSizingMode: 'AUTO', counterAxisSizingMode: 'FIXED', layoutGrids: [], layoutAlign: 'INHERIT', layoutGrow: 0, layoutPositioning: 'AUTO', layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'FIXED', description: '', textAlignHorizontal: 'LEFT', textAutoResize: 'NONE', arcData: { startingAngle: 0, endingAngle: 6.28, innerRadius: 0 }, pointCount: 5, innerRadius: 0.4 };
+const DEFAULT = { transform3d: { type: 'NONE' }, transformOrigin: { x: { unit: 'PERCENT', value: 50 }, y: { unit: 'PERCENT', value: 50 } }, scene3d: null, visible: true, locked: false, opacity: 1, blendMode: 'NORMAL', isMask: false, effects: [], exportSettings: [], constraints: { horizontal: 'MIN', vertical: 'MIN' }, fills: [], strokes: [], strokeWeight: 1, strokeAlign: 'INSIDE', cornerRadius: 0, clipsContent: true, layoutMode: 'NONE', paddingTop: 0, paddingLeft: 0, itemSpacing: 0, primaryAxisSizingMode: 'AUTO', counterAxisSizingMode: 'FIXED', layoutGrids: [], layoutAlign: 'INHERIT', layoutGrow: 0, layoutPositioning: 'AUTO', layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'FIXED', description: '', textAlignHorizontal: 'LEFT', textAutoResize: 'NONE', arcData: { startingAngle: 0, endingAngle: 6.28, innerRadius: 0 }, pointCount: 5, innerRadius: 0.4 };
 const CONTAINERS = new Set(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'GROUP', 'BOOLEAN_OPERATION', 'SECTION', 'PAGE']);
 
 function fakeFile({ prefix, name, styles = {}, variables = {}, readOnly = false, fonts = [['Inter', 'Regular'], ['Inter', 'Bold']] }) {
@@ -460,7 +460,7 @@ assert.strictEqual(wire(await A.run('exportTree', { useSelection: true })).roots
   eq(stageB.scene3d, { perspective: 800, preserve3d: true }, 'the scene is applied');
   eq(stageB.children[0].transform3d, fixed, 'the 3D transform is applied');
   eq(stageB.children[0].transformOrigin, hinge, 'the origin is applied');
-  assert.ok(!('transform3d' in stageB.children[1]), 'a FREEFORM transform is left behind');
+  eq(stageB.children[1].transform3d, { type: 'NONE' }, 'a FREEFORM transform is left behind');
 }
 
 // ---------------------------------------------------------------- 7. export describes styles and variables fully
