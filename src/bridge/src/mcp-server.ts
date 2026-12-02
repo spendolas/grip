@@ -171,8 +171,8 @@ function applySubscription(
 
 // Token bucket: refills RATE_LIMIT_REFILL/sec, caps at RATE_LIMIT_BURST.
 // Tool calls cost 1; over-cap returns rate_limited error.
-const RATE_LIMIT_REFILL = 30;    // tokens per second
-const RATE_LIMIT_BURST = 100;    // max bucket size
+const RATE_LIMIT_REFILL = Number(process.env.GRIP_RATE_REFILL) > 0 ? Number(process.env.GRIP_RATE_REFILL) : 30;    // tokens per second (env GRIP_RATE_REFILL)
+const RATE_LIMIT_BURST = Number(process.env.GRIP_RATE_BURST) > 0 ? Number(process.env.GRIP_RATE_BURST) : 100;    // max bucket size (env GRIP_RATE_BURST)
 
 function rateLimitTake(s: McpSession): boolean {
   const now = Date.now();
