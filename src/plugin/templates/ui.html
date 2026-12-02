@@ -189,7 +189,7 @@
       }
       function withToken(cb) { if (tokenLoaded) cb(storedToken); else tokenWaiters.push(cb); }
       function toCode(m) { parent.postMessage({ pluginMessage: m }, '*'); }
-      function sayHello() { if (welcomeMsg) toCode({ kind: 'welcome', sessionId: welcomeMsg.sessionId }); }
+      function sayHello() { if (welcomeMsg) toCode({ kind: 'welcome', sessionId: welcomeMsg.sessionId, rawResponse: true }); }
       function beginPairing() {
         withToken((tok) => {
           if (!welcomeMsg || !ws || ws.readyState !== 1) return;
@@ -539,7 +539,14 @@
           const w = tokenWaiters; tokenWaiters = [];
           for (const cb of w) cb(storedToken);
         } else if (msg.kind === 'response') {
-          send({ id: msg.id, result: msg.result, error: msg.error });
+          // `resultJson` is the result already serialised by the plugin (one JSON.stringify
+          // in the main thread instead of a structured clone of the whole object graph plus
+          // a second stringify here): spliced into the frame as-is.
+          if (typeof msg.resultJson === 'string' && ws && ws.readyState === 1) {
+            ws.send('{"id":' + JSON.stringify(msg.id) + ',"result":' + msg.resultJson + '}');
+          } else {
+            send({ id: msg.id, result: msg.result, error: msg.error });
+          }
         } else if (msg.kind === 'scriptLog') {
           // Relay a streamed run_script log line so the bridge can attach it
           // to a timeout error (partial-mutation forensics).

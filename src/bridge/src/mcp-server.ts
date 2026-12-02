@@ -976,12 +976,16 @@ function pluginResult(tool: string, method: string, result: unknown) {
   return okResult(result);
 }
 
+// Tool results go out as compact JSON: indentation is 30-65% of the bytes of a typical node read
+// and the agent pays for every byte as context tokens and transfer time. GRIP_PRETTY_JSON=1
+// brings the indented form back (for reading a result by eye).
+const PRETTY_JSON = process.env.GRIP_PRETTY_JSON === '1';
 function okResult(data: unknown) {
   return {
     content: [
       {
         type: 'text' as const,
-        text: typeof data === 'string' ? data : JSON.stringify(data, null, 2),
+        text: typeof data === 'string' ? data : JSON.stringify(data, null, PRETTY_JSON ? 2 : undefined),
       },
     ],
   };

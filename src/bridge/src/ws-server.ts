@@ -310,6 +310,7 @@ const SLOW_METHOD_TIMEOUT_MS: Record<string, number> = {
   export_node: EXPORT_TIMEOUT_MS,
   get_library_usage: SCAN_TIMEOUT_MS,
   create_component_set: SCAN_TIMEOUT_MS,   // up to 200 clones + a combine in one write
+  get_audit: SCAN_TIMEOUT_MS,   // walks up to 50k nodes in yielding slices (~0.3-0.5ms/node)
   map_nodes: SCAN_TIMEOUT_MS,   // bulk edit over many nodes; chunks+yields, but the whole run can be long
   export_tree: SCAN_TIMEOUT_MS,  // copy_between_files: serialize a whole subtree
   import_tree: SCAN_TIMEOUT_MS,  // copy_between_files: rebuild it (fonts, vectors, images)

@@ -1629,14 +1629,27 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       };
       const fonts: Record<string, number> = {};
       const styleKeys = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId', 'gridStyleId'];
-      const visit = (n: BaseNode): boolean => {
-        if (s.scanned >= cap) { s.truncated = true; return false; }
-        if (roots.includes(n)) { /* skip page/scope root itself */ } else {
+      // Every Figma property read crosses the plugin sandbox (~20-100us, `fills` and
+      // `boundVariables` the dearest), so each is read ONCE per node and the walk is
+      // iterative and yields to Figma between slices: the old recursive version read
+      // boundVariables and the style ids twice per node and never let go of the main
+      // thread (50k nodes ran past the 10s budget with the UI frozen).
+      const auditYield = createYieldClock();
+      const rootSet = new Set<BaseNode>(roots);
+      const stack: BaseNode[] = [];
+      for (let i = roots.length - 1; i >= 0; i--) stack.push(roots[i]);
+      scan: while (stack.length) {
+        const n = stack.pop()!;
+        if (!rootSet.has(n)) {
+          if (s.scanned >= cap) { s.truncated = true; break scan; }
           s.scanned++;
-          s.byType[n.type] = (s.byType[n.type] || 0) + 1;
-          if (n.type === 'INSTANCE') s.instances++;
-          if (n.type === 'COMPONENT' || n.type === 'COMPONENT_SET') s.components++;
+          const type = n.type;
+          s.byType[type] = (s.byType[type] || 0) + 1;
+          if (type === 'INSTANCE') s.instances++;
+          if (type === 'COMPONENT' || type === 'COMPONENT_SET') s.components++;
           const a = n as any;
+          const bv = a.boundVariables;
+          let fillStyle: unknown;
           if ('fills' in a) {
             const f = a.fills;
             if (f === figma.mixed) s.fills.other++;
@@ -1648,13 +1661,22 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
               else if (kinds.some((k) => k.indexOf('GRADIENT_') === 0)) s.fills.gradient++;
               else if (kinds.some((k) => k === 'SOLID')) s.fills.solid++;
               else s.fills.other++;
-              const boundFills = a.boundVariables && a.boundVariables.fills;
-              if (kinds.some((k) => k === 'SOLID') && !(typeof a.fillStyleId === 'string' && a.fillStyleId) && !boundFills) s.hardcodedColor++;
+              if (kinds.some((k) => k === 'SOLID')) {
+                fillStyle = a.fillStyleId;
+                if (!(typeof fillStyle === 'string' && fillStyle) && !(bv && bv.fills)) s.hardcodedColor++;
+              }
             }
           }
-          if (styleKeys.some((k) => typeof a[k] === 'string' && a[k].length > 0)) s.styledNodes++;
-          if (a.boundVariables && Object.keys(a.boundVariables).length > 0) s.boundVarNodes++;
-          if (n.type === 'TEXT') {
+          let styled = false;
+          for (const k of styleKeys) {
+            if (k === 'fillStyleId' && fillStyle !== undefined) { if (typeof fillStyle === 'string' && fillStyle.length > 0) { styled = true; break; } continue; }
+            if (!(k in a)) continue;
+            const v = a[k];
+            if (typeof v === 'string' && v.length > 0) { styled = true; break; }
+          }
+          if (styled) s.styledNodes++;
+          if (bv && Object.keys(bv).length > 0) s.boundVarNodes++;
+          if (type === 'TEXT') {
             s.textNodes++;
             const fn = (n as TextNode).fontName;
             if (fn !== figma.mixed) {
@@ -1663,10 +1685,12 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
             }
           }
         }
-        if (hasChildren(n)) for (const c of n.children) { if (!visit(c)) return false; }
-        return true;
-      };
-      for (const r of roots) { if (!visit(r)) break; }
+        if (hasChildren(n)) {
+          const kids = n.children;
+          for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+        }
+        await auditYield();
+      }
       const [ps, ts, es, gs] = await Promise.all([
         figma.getLocalPaintStylesAsync(),
         figma.getLocalTextStylesAsync(),
@@ -6252,8 +6276,28 @@ const mutationQueue = createMutationQueue((label, heldMs) => {
   );
 });
 
+// True once the UI page announced (in its welcome reply) that it can send a result the
+// plugin already serialised. Structured-cloning a big nested result into the UI cost
+// about as much as the rest of the round trip; a single JSON.stringify of plain data is
+// native-speed and the string crosses the boundary as one flat copy.
+let uiRawResponse = false;
+function postResponse(id: string, result: unknown): void {
+  if (uiRawResponse && result !== undefined) {
+    let json: string | undefined;
+    try { json = JSON.stringify(result); } catch { json = undefined; }   // BigInt, cycles: the object path decides
+    if (typeof json === 'string') {
+      figma.ui.postMessage({ kind: 'response', id, resultJson: json });
+      return;
+    }
+  }
+  figma.ui.postMessage({ kind: 'response', id, result });
+}
+
 figma.ui.onmessage = async (msg: ToolRequest | any) => {
   if (msg && msg.kind === 'welcome') {
+    // The UI says whether it can splice a pre-serialised result into the frame
+    // (see postResponse). An older ui.html does not, and then gets the object.
+    uiRawResponse = msg.rawResponse === true;
     sendHello();
     return;
   }
@@ -6319,7 +6363,7 @@ figma.ui.onmessage = async (msg: ToolRequest | any) => {
     } else {
       result = await run();
     }
-    figma.ui.postMessage({ kind: 'response', id: msg.id, result });
+    postResponse(msg.id, result);
   } catch (err) {
     // Only touch err.message. Reading err.stack triggers V8's lazy
     // source-position walk which on hot error paths is precisely what

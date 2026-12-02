@@ -1,0 +1,60 @@
+# Grip performance pass, 2026-12-02
+
+Goal: find where time actually goes between an agent call and Figma, and fix the cheap, safe parts.
+All numbers were measured on Nikita's Mac against the live daemon (0.12.0) and the `Plugin Dev` file
+(page "Gaffer", 22,358 nodes) with `scripts/bench/live-bench.mjs`. Raw baseline: `baseline-2026-12-02.json`.
+
+## Where the time goes
+
+| Layer | Measured cost | Verdict |
+|---|---|---|
+| Agent to daemon to plugin and back (no Figma work) | 2.8 ms p50, 8 ms p95 per call; 64 parallel calls in 111 ms | Not a bottleneck. |
+| Moving a result out of Figma | about 130 ms per MB as a string, 180 ms per MB as a nested object (1 MB string 134 ms, 4 MB string 610 ms) | Real cost on big reads. Mostly inside Figma's main-thread to iframe channel. |
+| Reading a Figma property | 10 to 30 us for scalars, `boundVariables` 55 us, `exportSettings` 58 us, `fills` 100 us | The dominant cost of every read. Per node: lean read (name,type) 125 us, full read about 3.6 ms. |
+| Native searches | `findAllWithCriteria({types})` 22k nodes in about 1 s, 377 nodes in 4 ms. Callback `findAll` costs 25 us per node | Use criteria-based search, never per-node JS predicates. |
+| Writes | `create_node` 9.2 ms, `set_node_property` 4.7 ms, `run_script` no-op 3.7 ms (undo bracket about 1 ms). 40 property sets: 188 ms one by one vs 16 ms with `map_nodes` | Batch. 12x. |
+| Export | PNG 0.5x 74 ms, 1x 162 ms, 2x 587 ms, SVG 421 ms (for a 380-node frame) | Figma-bound. Nothing to gain in Grip. |
+| Rate limit | 100-call burst, then 30 calls/s per MCP session | Not hit by agents, but any bulk script that loops tool calls hits it. |
+
+From the daemon log (7 MB, real agent traffic): `run_script` is 1.45M ms of the total (1,905 calls, p50 69 ms, p95 2.1 s, 116 errors),
+then `export_node` 0.54M ms (p50 157 ms, p95 1.3 s), then `search_nodes` (p50 1.2 s, p95 13.7 s). The long tail is Figma-side work, not transport.
+
+## Platform limits that shape the design
+
+- The plugin has one main thread. A synchronous loop freezes Figma's UI; the bridge cannot preempt it. Every long walk must yield.
+- Each property read crosses the sandbox boundary at 10 to 100 us. Cost is proportional to the number of reads, so whitelists (`properties`) and native filtered searches are the only real levers.
+- `getNodeByIdAsync` on an unloaded page loads that page first (seconds on a heavy page). Nothing to fix from our side.
+- Main thread to UI iframe messages are structured clones. A big nested object costs about as much to clone as it does to stringify.
+- Results above 8 MB are refused (OOM guard); reads above 120 KB are refused (`read_too_large`).
+
+## Findings
+
+1. **`get_audit` froze the plugin.** One recursive synchronous walk, no yield, default 50,000 nodes, 10 s budget. Measured 0.88 ms per node (500 nodes 516 ms, 5,000 nodes 5.1 s, 10,000 nodes timed out and kept Figma's thread busy for 25 s+). It also read `boundVariables` and each style id twice per node.
+2. **Pretty-printed results.** Every tool result was `JSON.stringify(x, null, 2)`. Compact is 30 to 65 % smaller (lean node read 79.8 KB to 27.7 KB, `get_styles` 15.7 to 9.4 KB, `get_variables` 33.7 to 20.4 KB). That is bytes on the wire and tokens in the agent's context, on every read. The read cap compared the compact wire size, so pretty output also overshot what the cap meant.
+3. **Big results pay twice for the object graph.** The plugin structured-cloned the whole nested result to the iframe, which then stringified it again.
+4. **A default `get_node` on a 380-node subtree fails after 1.4 s** with `read_too_large` (680 KB pretty). A full read is 3.6 ms per node and the default node budget (3,000) can never fit under the 120 KB cap, so the agent pays the walk and then retries with `properties`. The 17k-node lean read walked for 2.4 s and was then rejected at 1.6 MB.
+
+## Changes in this branch
+
+1. `get_audit`: iterative walk, every property read once, yields to Figma (the existing per-run yield clock), and it now has the 60 s scan budget instead of 10 s.
+2. Tool results are compact JSON. `GRIP_PRETTY_JSON=1` restores the indented form.
+3. The plugin sends each result as one JSON string (`resultJson`) and the UI splices it into the WebSocket frame without re-stringifying. Only used when the UI page says it can (`rawResponse` in the welcome reply), so a half-updated plugin falls back to the old object path. Errors and every other frame are unchanged. Old bridge and new plugin, and the reverse, both work (the wire frame is identical).
+4. Tests: `plugin-ui.mjs` (splice, id escaping, fallback), `plugin-mutex.mjs` (flag on/off, error path, audit counts and the read-once rule, truncation). Plugin pin re-recorded. Full `npm test` is green (117 script tests plus the bridge suite).
+5. `scripts/bench/live-bench.mjs`: the repeatable live benchmark behind these numbers. It opens a fresh MCP session per section to stay under the rate limit and cleans up its one scratch frame.
+
+## Expected effect (to be confirmed live, see status below)
+
+- Object result transfer, measured with the same payload built two ways inside Figma: 8,000 objects (3.2 MB) 586 ms as an object vs 316 ms as a string (which also paid the in-script stringify), 2,000 objects 159 vs 82 ms. Expect about 40 to 45 % off large reads.
+- Compact JSON: 30 to 65 % fewer result bytes and tokens.
+- `get_audit`: about 35 % less work per node from single reads, no UI freeze, no 10 s timeout up to the 60 s budget.
+
+## Not done, recommended next
+
+- Make the default node read cheaper or byte-aware: either a default `maxNodes` near 100 for full reads, or stop descending when the estimated payload passes the cap, so one call returns a truncated tree instead of an error after 1.4 s.
+- Ask the plugin to refuse an over-cap read before shipping it (the plugin now knows the size for free when it stringifies).
+- Per-session rate limit (30/s) as an env knob for bulk tooling.
+- `search_nodes` across all pages (p95 13.7 s in real traffic): page batching already exists, the cost is `loadAsync` per page.
+
+## Status
+
+Live before/after on the dev bridge needs the new bridge and plugin deployed to `~/.grip` (hot-reloads the plugin in every open Figma window, including the Penske file). That waits for Nikita's go-ahead; the after numbers get added here once it has run.

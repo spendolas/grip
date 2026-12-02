@@ -1,0 +1,123 @@
+{
+  "file": "Plugin Dev",
+  "at": "2026-12-02T19:34:47.467Z",
+  "cases": {
+    "rtt.sequential": {
+      "n": 100,
+      "p50": 2.8,
+      "p95": 8,
+      "max": 19.4,
+      "mean": 3.4
+    },
+    "rtt.parallel64.totalMs": 111.2,
+    "get_node.default": {
+      "n": 5,
+      "p50": 1366,
+      "p95": 1498.8,
+      "max": 1498.8,
+      "mean": 1310.7,
+      "bytes": 471,
+      "err": "read_too_large: 'get_node' returned 680KB, over the 120KB read cap — this would "
+    },
+    "get_node.lean(name,type)": {
+      "n": 5,
+      "p50": 54.2,
+      "p95": 57.5,
+      "max": 57.5,
+      "mean": 53.7,
+      "bytes": 79772
+    },
+    "get_node.depth2": {
+      "n": 5,
+      "p50": 148.1,
+      "p95": 243.3,
+      "max": 243.3,
+      "mean": 155,
+      "bytes": 135309
+    },
+    "get_node.big.lean": {
+      "n": 2,
+      "p50": 2492.9,
+      "p95": 2492.9,
+      "max": 2492.9,
+      "mean": 2231.5,
+      "bytes": 472,
+      "err": "read_too_large: 'get_node' returned 1603KB, over the 120KB read cap — this would"
+    },
+    "find_with_criteria.TEXT": {
+      "n": 3,
+      "p50": 14,
+      "p95": 14.1,
+      "max": 14.1,
+      "mean": 13.9
+    },
+    "search_nodes.TEXT": {
+      "n": 3,
+      "p50": 10.3,
+      "p95": 11.6,
+      "max": 11.6,
+      "mean": 10.8,
+      "bytes": 7018
+    },
+    "get_audit.scope": {
+      "n": 3,
+      "p50": 249.9,
+      "p95": 250.9,
+      "max": 250.9,
+      "mean": 247.8,
+      "scanned": 377
+    },
+    "export.png@0.5": {
+      "n": 3,
+      "p50": 73.6,
+      "p95": 201.9,
+      "max": 201.9,
+      "mean": 112.9,
+      "bytes": 166
+    },
+    "export.png@1": {
+      "n": 3,
+      "p50": 161.7,
+      "p95": 163.1,
+      "max": 163.1,
+      "mean": 161.8,
+      "bytes": 168
+    },
+    "export.png@2": {
+      "n": 3,
+      "p50": 587.1,
+      "p95": 592.7,
+      "max": 592.7,
+      "mean": 584.5,
+      "bytes": 169
+    },
+    "export.svg": {
+      "n": 3,
+      "p50": 421.4,
+      "p95": 504.8,
+      "max": 504.8,
+      "mean": 447.6,
+      "bytes": 579711
+    },
+    "write.create_node.x40.sequential": {
+      "ms": 367.5,
+      "perCall": 9.2
+    },
+    "write.set_node_property.x40.sequential": {
+      "ms": 188.2,
+      "perCall": 4.7
+    },
+    "write.map_nodes.x40": {
+      "ms": 16
+    },
+    "write.create_tree.x40": {
+      "ms": 116
+    },
+    "write.run_script.create.x40": {
+      "ms": 89.4
+    },
+    "run_script.noop.x20": {
+      "perCall": 3.7
+    }
+  }
+}

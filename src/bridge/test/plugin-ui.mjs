@@ -141,7 +141,7 @@ const CONNECTED_TITLE = 'Connected';
   assert.ok(h.has('connected') && !purple(h) && !h.has('actionable'));
   assert.strictEqual(h.title(), 'Connected');
   ws.deliver({ kind: 'welcome', sessionId: 's1', bridgeVersion: '0.8.0' });
-  assert.deepStrictEqual(h.posted.at(-1), { pluginMessage: { kind: 'welcome', sessionId: 's1' } });
+  assert.deepStrictEqual(h.posted.at(-1), { pluginMessage: { kind: 'welcome', sessionId: 's1', rawResponse: true } }, 'the welcome reply tells the plugin the UI can take pre-serialised results');
   h.fromMain({ kind: 'hello', version: '0.8.0', minBridge: '0.7.0', capabilities: ['x'], fileKey: 'k', fileName: 'f', currentPageId: '0:1', currentPageName: 'P' });
   assert.deepStrictEqual(ws.sent.at(-1), { kind: 'hello', version: '0.8.0', minBridge: '0.7.0', capabilities: ['x'], fileKey: 'k', fileName: 'f', currentPageId: '0:1', currentPageName: 'P' }, 'full hello forwarded, minBridge included');
   assert.strictEqual(h.title(), CONNECTED_TITLE);
@@ -155,6 +155,16 @@ const CONNECTED_TITLE = 'Connected';
   assert.deepStrictEqual(h.posted.at(-1), { pluginMessage: { id: 'r1', method: 'set_node_property', params: { nodeId: '1:1' }, timeoutMs: 600, extra: 1, kind: 'request' } });
   ws.deliver({ id: 'r2', method: 'get_node' });
   assert.deepStrictEqual(h.posted.at(-1), { pluginMessage: { id: 'r2', method: 'get_node', params: {}, kind: 'request' } }, 'params default to {}');
+
+  // responses: a pre-serialised result is spliced into the frame, an object result is stringified
+  h.fromMain({ kind: 'response', id: 'r9', resultJson: '{"a":[1,2,{"b":"x\\"y"}],"n":null}' });
+  assert.deepStrictEqual(ws.sent.at(-1), { id: 'r9', result: { a: [1, 2, { b: 'x"y' }], n: null } }, 'resultJson becomes the frame result');
+  h.fromMain({ kind: 'response', id: 'r"10', resultJson: '[]' });
+  assert.deepStrictEqual(ws.sent.at(-1), { id: 'r"10', result: [] }, 'the id is escaped');
+  h.fromMain({ kind: 'response', id: 'r11', result: { z: 1 } });
+  assert.deepStrictEqual(ws.sent.at(-1), { id: 'r11', result: { z: 1 } }, 'object result path unchanged');
+  h.fromMain({ kind: 'response', id: 'r12', error: 'boom' });
+  assert.deepStrictEqual(ws.sent.at(-1), { id: 'r12', error: 'boom' });
 
   // busy pulse (existing behaviour) while connected and nothing on offer
   h.fromMain({ kind: 'busy', busy: true });

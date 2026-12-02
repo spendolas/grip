@@ -380,4 +380,64 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   assert.ok(!P.marks.some((m) => m.startsWith('switch')), 'no pageId path switched pages');
 }
 
+// ---- results cross to the UI pre-serialised only when the UI said it can take them
+{
+  const P = makePlugin();
+  let r = await P.send('client_storage_get', { key: 'k' });
+  assert.deepStrictEqual(r.result, { key: 'k', value: 'v:k' }, 'no rawResponse announced: the object result, as before');
+  assert.ok(!('resultJson' in r));
+  P.figma.ui.onmessage({ kind: 'welcome', rawResponse: true });
+  r = await P.send('client_storage_get', { key: 'k' });
+  assert.ok(!('result' in r), 'rawResponse announced: no object result');
+  assert.deepStrictEqual(JSON.parse(r.resultJson), { key: 'k', value: 'v:k' }, 'resultJson is the same result as JSON');
+  P.figma.ui.onmessage({ kind: 'welcome' });   // a later welcome without the flag turns it back off
+  r = await P.send('client_storage_get', { key: 'k' });
+  assert.deepStrictEqual(r.result, { key: 'k', value: 'v:k' });
+  P.figma.ui.onmessage({ kind: 'welcome', rawResponse: true });
+  r = await P.send('client_storage_get', { key: 'nope-' });
+  assert.deepStrictEqual(JSON.parse(r.resultJson), { key: 'nope-', value: 'v:nope-' });
+  const errR = await P.send('get_node', { nodeId: 'does-not-exist' });
+  assert.ok(typeof errR.error === 'string' && !('resultJson' in errR), 'errors stay on the object path');
+}
+
+// ---- get_audit: counts, single-read walk, truncation
+{
+  const P = makePlugin();
+  const mixed = Symbol('mixed');
+  P.figma.mixed = mixed;
+  P.figma.getLocalPaintStylesAsync = async () => [{}];
+  P.figma.getLocalTextStylesAsync = async () => [];
+  P.figma.getLocalEffectStylesAsync = async () => [];
+  P.figma.getLocalGridStylesAsync = async () => [];
+  P.figma.variables = { getLocalVariableCollectionsAsync: async () => [{}], getLocalVariablesAsync: async () => [{}, {}] };
+  const reads = {};
+  const counted = (n, props) => {
+    for (const [k, v] of Object.entries(props)) Object.defineProperty(n, k, { enumerable: true, get() { reads[n.id + k] = (reads[n.id + k] || 0) + 1; return v; } });
+    return n;
+  };
+  const solid = [{ type: 'SOLID' }];
+  const F = counted(P.node('FRAME', P.page1), { fills: solid, fillStyleId: '', boundVariables: {} });
+  const T = counted(P.node('TEXT'), { fills: solid, fillStyleId: 'S:1', boundVariables: {}, fontName: { family: 'Inter', style: 'Regular' } });
+  const R = counted(P.node('RECTANGLE'), { fills: [], boundVariables: {} });
+  const I = counted(P.node('INSTANCE'), { fills: [{ type: 'GRADIENT_LINEAR' }], boundVariables: { fills: [{}] } });
+  F.children = [T, R, I];
+  for (const c of F.children) c.parent = F;
+  let r = await P.send('get_audit', {});
+  assert.deepStrictEqual(r.result.byType, { FRAME: 1, TEXT: 1, RECTANGLE: 1, INSTANCE: 1 });
+  assert.strictEqual(r.result.scanned, 4);
+  assert.deepStrictEqual(r.result.fills, { solid: 2, gradient: 1, image: 0, video: 0, other: 0, none: 1 });
+  assert.strictEqual(r.result.hardcodedColor, 1, 'only the unstyled, unbound solid frame');
+  assert.strictEqual(r.result.styledNodes, 1);
+  assert.strictEqual(r.result.boundVarNodes, 1);
+  assert.strictEqual(r.result.instances, 1);
+  assert.strictEqual(r.result.textNodes, 1);
+  assert.deepStrictEqual(r.result.fonts, [{ family: 'Inter', count: 1 }]);
+  assert.deepStrictEqual(r.result.defined, { paintStyles: 1, textStyles: 0, effectStyles: 0, gridStyles: 0, variables: 2, variableCollections: 1 });
+  assert.ok(Object.values(reads).every((c) => c === 1), 'every property is read at most once per node: ' + JSON.stringify(reads));
+  assert.ok(!r.result.truncated);
+  r = await P.send('get_audit', { maxNodes: 2 });
+  assert.strictEqual(r.result.scanned, 2);
+  assert.strictEqual(r.result.truncated, true);
+}
+
 console.log('plugin-mutex: ok');
