@@ -2,6 +2,17 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.14.0
+
+**Agents can read a frame once and ask it many questions without touching Figma again. Update the plugin too.**
+
+- **`snapshot` tool.** Reads a subtree once and keeps it in the bridge. After that, questions about it (`where` type, name, text, fill colour, font size, font family, size, auto-layout, bound style, component; `select`, `groupBy`, `stat`, `count`, `sort`) are answered from the saved copy: no Figma-thread time, no script to write, and only the requested rows come back. A typical question takes 2 to 6 ms on a 17,000-layer frame.
+- **Always fresh or labelled.** Any change to the file (yours, the user's, a collaborator's) marks the copy stale, and the next question re-reads it in full first. `allowStale: true` answers from the old copy and says how old it is and which layers changed. Nothing ever answers from an out-of-date copy without saying so.
+- **Layer-level change feed.** The plugin now reports which layers changed and how (ids, change type, property names) about 50 ms after an edit, as a new `docdelta` event. The existing 500 ms `documentchange` event is unchanged. This is what keeps the copies honest, and it is the groundwork for reading only what changed.
+- **Memory.** Copies use up to 256 MB (`GRIP_SNAPSHOT_MB`, `0` turns the cache off), least recently used out. `grip_health.snapshotCache` shows use.
+- **Needs the new plugin.** An older plugin keeps working with this bridge for everything else; `snapshot` tells the agent to read normally instead.
+- **Benchmark.** `scripts/bench/snapshot-bench.mjs` measures the bridge-side cost without Figma.
+
 ## 0.13.0
 
 **Reads are faster and smaller, and big reads no longer fail. Update the plugin too.**

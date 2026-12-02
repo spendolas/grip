@@ -335,6 +335,38 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   assert.deepStrictEqual(P.posted.filter((m) => m.event === 'documentchange').at(-1).data, { changes: 1, origins: { LOCAL: 0, REMOTE: 1 } }, 'counters reset per window');
 }
 
+// ---- docdelta: the change feed for the bridge's snapshot cache
+{
+  const P = makePlugin();
+  await tick(0);
+  assert.ok(P.hello().capabilities.includes('docDelta'), 'advertises docDelta');
+  const ready = P.posted.filter((m) => m.kind === 'event' && m.event === 'docdelta');
+  assert.strictEqual(ready.length, 1, 'one ready marker once the listener is live');
+  assert.deepStrictEqual(ready[0].data, { ready: true, changes: [], count: 0, overflow: false });
+  P.handlers.documentchange({ documentChanges: [
+    { id: '1:2', type: 'PROPERTY_CHANGE', origin: 'LOCAL', properties: ['fontSize', 'fills'] },
+    { id: '1:9', type: 'CREATE', origin: 'REMOTE' },
+  ] });
+  P.handlers.documentchange({ documentChanges: [{ id: '1:3', type: 'DELETE', origin: 'LOCAL' }] });
+  await tick(80);
+  const ev = P.posted.filter((m) => m.event === 'docdelta').at(-1);
+  assert.strictEqual(P.posted.filter((m) => m.event === 'docdelta').length, 2, 'debounced to one event after the marker');
+  assert.deepStrictEqual(ev.data, {
+    changes: [{ id: '1:2', type: 'PROPERTY_CHANGE', origin: 'LOCAL', props: ['fontSize', 'fills'] }, { id: '1:9', type: 'CREATE', origin: 'REMOTE' }, { id: '1:3', type: 'DELETE', origin: 'LOCAL' }],
+    count: 3, overflow: false, origins: { LOCAL: 2, REMOTE: 1 },
+  });
+  // a big batch lists the first 500 and says it overflowed
+  P.handlers.documentchange({ documentChanges: Array.from({ length: 700 }, (_, i) => ({ id: 'n:' + i, type: 'PROPERTY_CHANGE', origin: 'LOCAL', properties: ['x'] })) });
+  await tick(80);
+  const big = P.posted.filter((m) => m.event === 'docdelta').at(-1).data;
+  assert.strictEqual(big.changes.length, 500);
+  assert.strictEqual(big.count, 700);
+  assert.strictEqual(big.overflow, true);
+  // the 500 ms count event is unchanged
+  await tick(600);
+  assert.deepStrictEqual(P.posted.filter((m) => m.event === 'documentchange').at(-1).data, { changes: 703, origins: { LOCAL: 702, REMOTE: 1 } });
+}
+
 // ---- keepPage / pageId
 {
   const P = makePlugin();

@@ -96,6 +96,8 @@ export interface CallContext {
   // Which file actually served the call (set by request(); echoed as a receipt
   // on per-call overrides).
   servedFile?: { fileName: string; fileKey: string | null; sessionId: string };
+  // Read-cap override for THIS call (snapshot fills lift the agent-facing 120KB cap: the result stays in the bridge).
+  capBytes?: number;
 }
 export const callContext = new AsyncLocalStorage<CallContext>();
 
@@ -1097,7 +1099,7 @@ export class PluginBridge extends EventEmitter {
     });
     // timeoutMs: this call's budget, counted from now. The plugin uses it to skip
     // a write that would only start after the bridge has already given up on it.
-    session.ws.send(JSON.stringify({ id, method, params, timeoutMs, ...(READ_METHODS.has(method) ? { readCapBytes: READ_SOFT_CAP_BYTES } : {}) }));
+    session.ws.send(JSON.stringify({ id, method, params, timeoutMs, ...(READ_METHODS.has(method) ? { readCapBytes: item.ctx?.capBytes ?? READ_SOFT_CAP_BYTES } : {}) }));
   }
 
   private onTimeout(id: string): void {
@@ -1105,6 +1107,7 @@ export class PluginBridge extends EventEmitter {
     if (!p) return;
     this.pending.delete(id);
     const { session, method, item, budgetMs } = p;
+    if (!isRetrySafe(method)) this.touchFile(session, 'write');   // may have been applied
     // Distinguish reconnect churn from a genuine timeout. If a NEWER live
     // session now serves this file, the plugin iframe reconnected during the
     // call (new sessionId) and we were talking to a zombie. That's not a wedge,
@@ -1808,6 +1811,18 @@ export class PluginBridge extends EventEmitter {
     if ('event' in msg) {
       const sess = this.sessions.get(sessionId);
       this.emit('event', { ...msg, sessionId, fileKey: sess?.fileKey ?? '', fileName: sess?.fileName ?? '' } as BridgeEvent);
+      // Snapshot invalidation. A plugin with the change feed ('docDelta') sends 'docdelta' (50 ms, ids);
+      // an older one only has the 500 ms count event, which still marks the file changed.
+      const evName = (msg as { event?: unknown }).event;
+      if (sess && (evName === 'docdelta' || (evName === 'documentchange' && !sess.capabilities?.includes('docDelta')))) {
+        const d = (msg as { data?: any }).data;
+        const list = evName === 'docdelta' && d && Array.isArray(d.changes) ? d.changes : [];
+        this.touchFile(sess, d && d.ready === true ? 'window-ready' : 'documentchange', {
+          ids: list.map((c: any) => (c && typeof c.id === 'string' ? c.id : '')).filter((x: string) => x).slice(0, 500),
+          count: d && typeof d.count === 'number' ? d.count : (d && typeof d.changes === 'number' ? d.changes : list.length),
+          overflow: !!(d && d.overflow),
+        });
+      }
       return;
     }
 
@@ -1838,7 +1853,8 @@ export class PluginBridge extends EventEmitter {
       const prev = this.latency.get(sessionId);
       this.latency.set(sessionId, prev === undefined ? ms : prev * 0.8 + ms * 0.2);
       p.release();
-      const pending = { method: p.method, resolve: p.item.resolve, reject: p.item.reject };
+      const pending = { method: p.method, resolve: p.item.resolve, reject: p.item.reject, ctx: p.item.ctx };
+      if (!isRetrySafe(p.method)) this.touchFile(p.session, 'write');
       // Response-size backstop. An un-upgraded plugin (no nodeBudget cap)
       // can return a multi-MB serialized tree; ferrying that to the agent
       // and parsing it into context is what produces the 120s+ "idle"
@@ -1849,9 +1865,10 @@ export class PluginBridge extends EventEmitter {
       // context for the rest of the session — refuse early with the remedy.
       // `oversize`: the plugin saw the result was over the cap it was given and sent only the size.
       const size = typeof msg.oversize === 'number' ? msg.oversize : raw.length;
-      if (READ_METHODS.has(pending.method) && size > READ_SOFT_CAP_BYTES) {
+      const readCap = pending.ctx?.capBytes ?? READ_SOFT_CAP_BYTES;
+      if (READ_METHODS.has(pending.method) && size > readCap) {
         pending.reject(new Error(
-          `read_too_large: '${pending.method}' returned ${Math.round(size / 1024)}KB, over the ${Math.round(READ_SOFT_CAP_BYTES / 1024)}KB read cap — ` +
+          `read_too_large: '${pending.method}' returned ${Math.round(size / 1024)}KB, over the ${Math.round(readCap / 1024)}KB read cap — ` +
           `this would overflow the MCP result token budget and re-cost every turn. Narrow it: pass detail:"lean" (names and structure) or "standard", or \`properties\` (a field whitelist that recurses to the whole tree, e.g. properties:["name","variantProperties"]) and/or lower \`depth\`/\`maxNodes\`. ` +
           `For a genuinely-full dump, use export_node format:"JSON" with a \`path\` (writes to disk, no token limit). Raise GRIP_READ_CAP_BYTES only if your client's budget is larger.`,
         ));
@@ -2160,9 +2177,29 @@ export class PluginBridge extends EventEmitter {
     try { s.ws.send(JSON.stringify(msg)); } catch { /* peer going away */ }
   }
 
+  // Something may have changed in this session's file: tell the snapshot store (mcp-server.ts). Cause:
+  // 'write' = a change call settled or timed out through this bridge, 'documentchange' = the plugin's change
+  // feed, 'disconnect' = a window closed (edits made while no window listened are unknowable).
+  private touchFile(s: Session, cause: 'write' | 'documentchange' | 'window-ready' | 'disconnect', extra: { ids?: string[]; count?: number; overflow?: boolean } = {}): void {
+    this.emit('file-touch', { fileId: fileIdentity(s) ?? `window:${s.id}`, sessionId: s.id, cause, ...extra });
+  }
+
+  // Which file (and window) a call from this MCP session would reach right now; honours a per-call file
+  // override like request() does. For bridge-side tools that need the file's identity before they send anything.
+  async resolveFile(mcpIn: McpSession): Promise<{ fileId: string; sessionId: string; fileName: string; docDelta: boolean }> {
+    this.track(mcpIn);
+    const store = callContext.getStore();
+    const mcp = store?.fileTarget ? this.probeFor(mcpIn, store.fileTarget) : mcpIn;
+    const s = await this.sessionFor(mcp);
+    return { fileId: fileIdentity(s) ?? `window:${s.id}`, sessionId: s.id, fileName: s.fileName ?? '', docDelta: !!s.capabilities?.includes('docDelta') };
+  }
+
   private dropSession(sessionId: string) {
     const sess = this.sessions.get(sessionId);
     if (!sess) return;
+    // Another live window of the same file has been listening all along; only when none is left are edits unseen.
+    const identNow = fileIdentity(sess);
+    if (!identNow || !this.newestLive((x) => x.id !== sess.id && fileIdentity(x) === identNow && !!x.capabilities?.includes('docDelta'))) this.touchFile(sess, 'disconnect');
     if (sess.pingTimer) clearInterval(sess.pingTimer);
     this.sessions.delete(sessionId);
     process.stderr.write(`[grip] session ${sessionId.slice(0, 8)} closed (${this.sessions.size} remain)\n`);

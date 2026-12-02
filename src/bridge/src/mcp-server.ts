@@ -15,6 +15,7 @@ import {
   MERGED_TOOLS, resolveMerged, FILE_ARG_TOOLS, ON_FILE_REFUSED,
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
+import { SnapshotStore, snapshotTool, type SnapshotArgs } from './snapshot.js';
 import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
@@ -190,9 +191,15 @@ function rateLimitTake(s: McpSession): boolean {
 const liveSessions: LiveSession[] = [];
 let eventsWired = false;
 
+// Bridge-side snapshot cache (snapshot.ts): one store for the daemon, invalidated by change events.
+const snapshotStore = new SnapshotStore();
+
 function wireBridgeEvents(bridge: PluginBridge) {
   if (eventsWired) return;
   eventsWired = true;
+  bridge.on('file-touch', (t: { fileId: string; cause: string; ids?: string[]; count?: number; overflow?: boolean }) => {
+    snapshotStore.touch(t.fileId, { cause: t.cause, ids: t.ids, count: t.count, overflow: t.overflow });
+  });
   bridge.on('event', (evt: BridgeEvent) => {
     for (const { server, session } of liveSessions) {
       const subbed =
@@ -460,6 +467,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         // Other agents connected to this bridge right now (a count only).
         otherAgents: otherSessions(session).length,
         update: updateSummary(undefined, pluginInfos(bridge)),
+        snapshotCache: snapshotStore.summary(),
         ...foreignHealthField(),   // phase 2B
         // Plugin pairing (pairing.ts): is the bridge enforcing it, how many plugin installs are paired.
         ...(typeof bridge.pairingStatus === 'function' && bridge.pairingStatus() ? { pairing: bridge.pairingStatus() } : {}),
@@ -581,6 +589,13 @@ export function createSession(bridge: PluginBridge): LiveSession {
         listing = bridge.fileListing(session, otherSessions(session));
       }
       return okResult(listing);
+    }
+    if (name === 'snapshot') {
+      try {
+        return okResult(await snapshotTool(bridge, snapshotStore, session, parsed.data as SnapshotArgs));
+      } catch (err) {
+        return errorResult((err as Error).message);
+      }
     }
     if (name === 'copy_between_files') {
       try {

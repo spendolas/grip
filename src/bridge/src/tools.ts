@@ -34,7 +34,7 @@ export type ToolCategory =
   | 'library' | 'assets' | 'storage' | 'subscribe' | 'misc';
 
 export const TOOL_CATEGORIES: Record<ToolCategory, string[]> = {
-  meta: ['grip_health', 'grip_diagnose', 'list_files', 'set_active_file', 'on_file', 'copy_between_files', 'get_page_context', 'grip_capabilities',
+  meta: ['grip_health', 'grip_diagnose', 'list_files', 'set_active_file', 'on_file', 'copy_between_files', 'snapshot', 'get_page_context', 'grip_capabilities',
     'grip_load_tools', 'grip_update'],
   read: ['get_document', 'get_page', 'get_node', 'get_nodes', 'get_selection', 'get_styles', 'get_variables',
     'get_components', 'search_nodes', 'find_with_criteria', 'get_plugin_data', 'get_overrides', 'get_instances',
@@ -367,6 +367,28 @@ export const TOOLS: ToolDef[] = [
         components: z.enum(['create', 'match', 'detach']).optional(),
       }).optional(),
       dryRun: z.boolean().optional(),
+    }),
+  },
+  {
+    name: 'snapshot',
+    description:
+      "Read a subtree once, then ask the saved copy many questions at no Figma cost: {nodeId, where?, select?, groupBy?, stat?}. Refreshes itself after changes. More: grip_capabilities.",
+    detail:
+      "Saves the subtree under nodeId (a page id works) in the bridge's memory, then answers questions from the copy: no Figma-thread time, no script to write, and only the rows you ask for come back. Use it when you will ask SEVERAL questions about the same frame or page, or re-check it after edits; for a single look use get_node or search_nodes. `detail`: 'standard' (default: geometry, fills, strokes, auto-layout, text, style ids, component names) or 'lean' (names, types, structure, visibility only; a much cheaper read). A lean copy cannot answer questions about fields it lacks (the answer says so). `where` conditions are ANDed: type (string or list), name and text (case-insensitive; `*` is a wildcard, otherwise a substring), fill ('#rrggbb', any visible solid fill), fontSize (number or {min,max}), fontFamily, fontWeight, width and height (number or {min,max}), layoutMode, hasStyle (true: any fill, stroke, effect or text style bound), visible, component (name), depth ({min,max} below the root), within (a nodeId inside the snapshot), eq ({field: value} on any returned field). `select`: fields to return per row (default id, name, type); also path ('Page / Frame / Layer'), parentId, depth, childCount, fill (first solid hex). `groupBy` a field (count per value, with up to 3 sample ids); `stat` a numeric field (min, max, avg, sum, count; per group when combined with groupBy); `count:true` returns just the number of matches; `sort` {by, desc}; `limit` (default 100, max 1000). Examples: text under 12px by font: {nodeId, where:{type:'TEXT', fontSize:{max:11.9}}, groupBy:'fontFamily'}; unstyled fills: {nodeId, where:{hasStyle:false, type:['FRAME','RECTANGLE']}, select:['id','path','fill']}. Freshness: any change to the file (yours, the user's, a collaborator's) marks the copy stale and the next question re-reads it in full first (`refreshed:true`); pass allowStale:true to answer from the old copy anyway (`stale:true`, with how many layers changed and their ids), refresh:true to force a re-read. Every answer carries `snapshot.ageMs`. A window reconnect also makes the copy stale (Figma restarts the plugin window every few minutes). Large subtrees are cut at the size cap (about 7MB read, `cutSubtrees` says how many nodes were collapsed): snapshot a smaller nodeId. `status:true` lists what is saved and the memory used (budget GRIP_SNAPSHOT_MB, default 256); `drop:true` (with nodeId, or alone for the whole file) forgets copies. Needs plugin 0.14.0+ (the change feed), else `snapshot_unsupported`. Errors: `snapshot_too_large`. Not for writes: edit through the normal tools, then ask again.",
+    schema: z.object({
+      nodeId: z.string().optional(),
+      detail: z.enum(['lean', 'standard']).optional(),
+      where: z.record(z.string(), z.any()).optional(),
+      select: z.array(z.string()).optional(),
+      groupBy: z.string().optional(),
+      stat: z.string().optional(),
+      count: z.boolean().optional(),
+      sort: z.object({ by: z.string(), desc: z.boolean().optional() }).optional(),
+      limit: z.number().int().positive().max(1000).optional(),
+      refresh: z.boolean().optional(),
+      allowStale: z.boolean().optional(),
+      drop: z.boolean().optional(),
+      status: z.boolean().optional(),
     }),
   },
   {
@@ -1440,7 +1462,7 @@ export const TOOLS: ToolDef[] = [
 // field is added here, not on each definition, so the list is one line.
 export const FILE_ARG_TOOLS: ReadonlySet<string> = new Set([
   'run_script', 'get_page', 'get_node', 'get_nodes', 'get_selection', 'search_nodes', 'find_with_criteria',
-  'get_styles', 'get_variables', 'get_components', 'export_node',
+  'get_styles', 'get_variables', 'get_components', 'export_node', 'snapshot',
 ]);
 const FILE_ARG_DESC = 'Run against this file for this call only (fileKey, exact name, sessionId or figma.com URL); your binding does not move. See on_file.';
 for (const t of TOOLS) {

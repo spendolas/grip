@@ -5200,7 +5200,7 @@ async function upsertStyle(params: any): Promise<{ id: string; name: string }> {
 // logs a warning on mismatch so stale-cached plugin code (a known Figma
 // Desktop caching behavior) surfaces immediately instead of returning
 // "unknown method" or stalling on missing handlers.
-const PLUGIN_VERSION = '0.13.0';
+const PLUGIN_VERSION = '0.14.0';
 
 // The oldest bridge this plugin works with. Sent in `hello` (ui.html forwards the
 // full hello). Informational for now: a bridge that sees minBridge > its own
@@ -6115,7 +6115,8 @@ async function importTree(params: any): Promise<any> {
 // keepPage and get_selection/find_with_criteria/create_node accept pageId.
 // 'docChangeOrigins' = documentchange events carry origins {LOCAL, REMOTE}.
 // 'copyTree' = export_tree / import_tree / copy_check (copy_between_files).
-const PLUGIN_CAPABILITIES = ['nodeBudget', 'deepLink', 'fileUid', 'serialMutations', 'keepPage', 'docChangeOrigins', 'pairing', 'copyTree'];
+// 'docDelta' = 'docdelta' events: which layers changed (ids, change types, property names), 50 ms debounce.
+const PLUGIN_CAPABILITIES = ['nodeBudget', 'deepLink', 'fileUid', 'serialMutations', 'keepPage', 'docChangeOrigins', 'pairing', 'copyTree', 'docDelta'];
 
 // Per-file identity. figma.fileKey is null for local/unpublished files (and in
 // some editors), and the fallback figma.root.id is the constant "0:0" in EVERY
@@ -6500,6 +6501,15 @@ let docTimer: number | undefined;
 // Accumulated over the 500ms debounce window, so a burst of Figma batches is
 // reported in full (before, only the LAST batch's count survived the debounce).
 let docPending = { changes: 0, LOCAL: 0, REMOTE: 0 };
+// Change feed for the bridge's snapshot cache ('docdelta' event, capability 'docDelta'): WHICH layers
+// changed and how, not just how many. Ids, change types and property names only (no content), sent
+// to the local bridge. Its own short debounce (50 ms) so the bridge learns of an edit almost at once;
+// the 500 ms 'documentchange' event above stays as it was for subscribers.
+const DOCDELTA_MAX = 500;
+const DOCDELTA_MS = 50;
+let deltaPending: { changes: Array<{ id: string; type: string; origin?: string; props?: string[] }>; count: number; overflow: boolean; LOCAL: number; REMOTE: number } =
+  { changes: [], count: 0, overflow: false, LOCAL: 0, REMOTE: 0 };
+let deltaTimer: number | undefined;
 // documentchange is only registerable after loading all pages in
 // dynamic-page mode. Defer to an async bootstrap.
 async function registerDocumentChange() {
@@ -6512,7 +6522,26 @@ async function registerDocumentChange() {
       docPending.changes++;
       if (c.origin === 'REMOTE') docPending.REMOTE++;
       else docPending.LOCAL++;
+      deltaPending.count++;
+      if (c.origin === 'REMOTE') deltaPending.REMOTE++; else deltaPending.LOCAL++;
+      if (deltaPending.changes.length >= DOCDELTA_MAX) { deltaPending.overflow = true; continue; }
+      const dc: { id: string; type: string; origin?: string; props?: string[] } = { id: String((c as any).id ?? ''), type: String((c as any).type ?? '') };
+      if (c.origin) dc.origin = c.origin;
+      const pr = (c as any).properties;
+      if (Array.isArray(pr) && pr.length) dc.props = pr.slice(0, 12).map(String);
+      deltaPending.changes.push(dc);
     }
+    if (deltaTimer !== undefined) clearTimeout(deltaTimer);
+    deltaTimer = setTimeout(() => {
+      const d = deltaPending;
+      deltaPending = { changes: [], count: 0, overflow: false, LOCAL: 0, REMOTE: 0 };
+      deltaTimer = undefined;
+      figma.ui.postMessage({
+        kind: 'event',
+        event: 'docdelta',
+        data: { changes: d.changes, count: d.count, overflow: d.overflow, origins: { LOCAL: d.LOCAL, REMOTE: d.REMOTE } },
+      });
+    }, DOCDELTA_MS) as unknown as number;
     if (docTimer !== undefined) clearTimeout(docTimer);
     docTimer = setTimeout(() => {
       const batch = docPending;
@@ -6525,6 +6554,9 @@ async function registerDocumentChange() {
       });
     }, 500) as unknown as number;
   });
+  // The change feed is live from here on. Tells the bridge that edits made before this point were not seen
+  // by this window, so a saved copy read earlier is no longer provably current.
+  figma.ui.postMessage({ kind: 'event', event: 'docdelta', data: { ready: true, changes: [], count: 0, overflow: false } });
 }
 registerDocumentChange().catch((err) => {
   figma.ui.postMessage({
