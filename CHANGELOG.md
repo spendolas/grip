@@ -2,6 +2,19 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.13.0
+
+**Reads are faster and smaller, and big reads no longer fail. Update the plugin too.**
+
+- **Smaller results.** Tool results are compact JSON, 30 to 65 % fewer bytes and tokens per read. Set `GRIP_PRETTY_JSON=1` to get the indented form back.
+- **Faster big results.** The plugin sends each result as one string, about 30 % faster end to end on large results. This needs the new plugin; an older plugin keeps working with this bridge.
+- **Big reads return a truncated tree instead of an error.** A default `get_node` on a large frame used to spend a second or more and then fail with `read_too_large`. The walk now spends the read cap as it goes and returns what fits: cut nodes list their children as stubs with `truncated:true` and `truncatedReason:'size'`, and the first node carries a `sizeNote` saying what to do next. `maxNodes:0` still lifts the limits. A read still over the cap is refused inside the plugin, so megabytes are no longer sent just to be thrown away.
+- **Detail levels.** `get_node`, `get_nodes`, `get_page`, `get_selection` and `export_node` JSON take `detail: 'lean' | 'standard' | 'full'`. `full` is the default and unchanged. `lean` (id, name, type and structure) measured about 12 times faster and 17 times smaller on a 380-node frame; `standard` about halves the size. An explicit `properties` list overrides it. Agents are told in the session instructions, the parameter description and the `read_too_large` message.
+- **`get_audit` no longer freezes Figma.** It walks in yielding slices, reads each property once and has the 60 s scan budget, where it used to run past 10 s on large pages with the UI stuck.
+- **All-pages search returns early and says what it covered.** `search_nodes` with `allPages` now defaults to a 10 s budget (was 45 s) and yields between pages. The result carries `pages` (total, searched, remaining, slow pages) and a `hint` with the cursor to resume, so a partial answer is never mistaken for a full one.
+- **Call limiter settings.** `GRIP_RATE_REFILL` and `GRIP_RATE_BURST` tune the per-session limit (defaults unchanged, 30 per second and 100).
+- **Benchmark.** `scripts/bench/live-bench.mjs` is a repeatable live benchmark; measurements and Figma's platform limits are in `docs/perf/`.
+
 ## 0.12.0
 
 **Agents can now rotate layers in 3D and clear a single variable binding. Update the plugin too.**
