@@ -76,3 +76,13 @@ Deployed 2026-12-02 22:35 CET to `~/.grip` (bridge plus plugin, previous bridge 
 Reading it honestly: the object-transfer gain is real (about 30 % end to end on realistic results, with the size cut included) but smaller than the 40 to 45 % the isolated test promised, because the bridge and MCP legs are unchanged. The biggest win for an agent is the byte and token cut, not latency. Variance between runs is 10 to 20 %, so differences under that are not claimed. Not fixed yet: a default `get_node` on 380 nodes still spends 1.4 to 1.5 s and then fails with `read_too_large` (the first item under "Not done").
 
 Note: `~/.grip-dev-sync` tracks `main`, so its next run replaces this branch build until PR 2 is merged.
+
+## Live check of the read budget (PR 3 build, deployed 23:05 CET)
+
+| Case | Before | After |
+|---|---|---|
+| Default `get_node` on a 380-node frame | 1.4 to 1.5 s, then `read_too_large` (no data) | 162 ms p50, 101 KB truncated tree with stubs |
+| `get_audit` on 377 nodes | 250 to 332 ms | 149 ms p50 (this run) |
+| Lean `get_node`, depth 2, `search_nodes`, round trip | unchanged | unchanged |
+
+The 17k-node lean read with `maxNodes:0` (explicit opt-out of the budget) still walks for 2.5 to 3.8 s and is then refused, as designed; the plugin now keeps the 1.6 MB instead of shipping it. Raw run: `after-readcap-2026-12-02.json`.
