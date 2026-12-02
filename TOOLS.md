@@ -451,6 +451,7 @@ Always present: `id`, `name`, `type`. Other fields appear when the node has them
 
 | Field | Notes |
 |---|---|
+| `truncated`, `truncatedReason`, `omittedChildren` | A read stops spending when the node budget (`maxNodes`) or the read cap (120 KB, `GRIP_READ_CAP_BYTES`) is used up: the rest of that node's children come back as `{id,name,type,childCount}` stubs, `truncated:true`, and `truncatedReason:'size'` when the cap ended it. A frame with thousands of children past the cap lists a few stubs and counts the rest in `omittedChildren`. Read a stub's `id` with `get_node` to go deeper. Pass `maxNodes:0` to opt out of the budgets (then an over-cap result is refused as `read_too_large`). |
 | `parent` | Only when `includeParent: true`. `{ id, name, type }`. |
 | `visible`, `locked`, `x`, `y`, `width`, `height`, `rotation`, `opacity`, `blendMode`, `isMask`, `clipsContent`, `constraints` | Mixin-dependent. |
 | `relativeTransform`, `absoluteBoundingBox` | Useful for camera math. |

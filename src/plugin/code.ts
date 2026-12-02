@@ -560,7 +560,9 @@ interface SerializeOpts {
   // selection can't produce a multi-minute / multi-MB serialize that
   // blows the caller's stall watchdog. When exhausted, deeper children
   // collapse to stubs and the node carries `truncated: true`.
-  budget?: { remaining: number };
+  // `bytes` / `stubBytes` (only on reads the bridge sent a cap for): the serialized size this
+  // call may still spend on full nodes, and on collapsed stubs once that is gone.
+  budget?: { remaining: number; bytes?: number; stubBytes?: number };
 }
 
 // Default ceilings for node-level reads when the caller doesn't override.
@@ -963,6 +965,13 @@ async function serializeNode(
     if (pd) out.pluginData = pd;
   }
 
+  // Spend the byte budget on this node's own fields (children are not in `out` yet).
+  const bud = opts.budget;
+  if (bud && bud.bytes !== undefined) {
+    try { bud.bytes -= JSON.stringify(out).length + 1; } catch { /* unserialisable: counted as free */ }
+  }
+  const spent = (): boolean => !!bud && (bud.remaining <= 0 || (bud.bytes !== undefined && bud.bytes <= 0));
+
   // Children
   if (hasChildren(node) && (opts.includeChildren !== false)) {
     const kids = node.children;
@@ -972,18 +981,33 @@ async function serializeNode(
       type: c.type,
       childCount: hasChildren(c) ? c.children.length : 0,
     });
-    // Collapse to stubs at max depth OR when the node budget is spent.
-    const budgetSpent = !!opts.budget && opts.budget.remaining <= 0;
+    // Stubs draw on their own small pool once the byte budget is gone, so a frame with
+    // thousands of children cannot overflow the cap with stubs alone; the rest are counted.
+    const pushStub = (list: any[], c: BaseNode) => {
+      if (bud && bud.stubBytes !== undefined) {
+        bud.stubBytes -= 90;
+        if (bud.stubBytes < 0) { out.omittedChildren = (out.omittedChildren || 0) + 1; return; }
+      }
+      list.push(stub(c));
+    };
+    // Collapse to stubs at max depth OR when the node/byte budget is spent.
+    const budgetSpent = spent();
     if (opts.depth >= opts.maxDepth || budgetSpent) {
       if (opts.stubs !== true && !budgetSpent) out.childCount = kids.length;
-      else out.children = kids.map(stub);
+      else { const list: any[] = []; for (const c of kids) pushStub(list, c); out.children = list; }
       if (kids.length) out.truncated = true;
+      if (budgetSpent && bud && bud.bytes !== undefined && bud.bytes <= 0 && kids.length) out.truncatedReason = 'size';
     } else {
       const childOpts: SerializeOpts = { ...opts, depth: opts.depth + 1, includeParent: false };
       const out2: any[] = [];
       for (const c of kids) {
         if (opts.budget) {
-          if (opts.budget.remaining <= 0) { out2.push(stub(c)); out.truncated = true; continue; }
+          if (spent()) {
+            pushStub(out2, c);
+            out.truncated = true;
+            if (opts.budget.bytes !== undefined && opts.budget.bytes <= 0) out.truncatedReason = 'size';
+            continue;
+          }
           opts.budget.remaining -= 1;
         }
         out2.push(await serializeNode(c, childOpts));
@@ -4094,7 +4118,16 @@ function serializeOptsFrom(params: any, maxDepth: number, override: Partial<Seri
   const maxNodes = params.maxNodes;
   const budget = maxNodes === 0 || (typeof maxNodes === 'number' && maxNodes < 0)
     ? undefined
-    : { remaining: typeof maxNodes === 'number' ? maxNodes : DEFAULT_READ_NODE_BUDGET };
+    : { remaining: typeof maxNodes === 'number' ? maxNodes : DEFAULT_READ_NODE_BUDGET } as { remaining: number; bytes?: number; stubBytes?: number };
+  // Byte-aware budget: the bridge refuses a read over its cap (read_too_large) only after the
+  // whole walk and transfer. Spending the cap as the walk goes lets one call return a truncated
+  // tree (collapsed stubs, truncated:true) instead of an error plus a retry. 80 % for full
+  // nodes, 10 % for stubs, the rest is slack for the envelope and parent info.
+  const cap = params.__capBytes;
+  if (budget && typeof cap === 'number' && cap > 0) {
+    budget.bytes = Math.floor(cap * 0.8);
+    budget.stubBytes = Math.floor(cap * 0.1);
+  }
   return {
     depth: 0,
     maxDepth,
@@ -6281,11 +6314,17 @@ const mutationQueue = createMutationQueue((label, heldMs) => {
 // about as much as the rest of the round trip; a single JSON.stringify of plain data is
 // native-speed and the string crosses the boundary as one flat copy.
 let uiRawResponse = false;
-function postResponse(id: string, result: unknown): void {
+function postResponse(id: string, result: unknown, capBytes?: number): void {
   if (uiRawResponse && result !== undefined) {
     let json: string | undefined;
     try { json = JSON.stringify(result); } catch { json = undefined; }   // BigInt, cycles: the object path decides
     if (typeof json === 'string') {
+      // A read the bridge will refuse anyway (it sent its cap): do not ship megabytes out of
+      // Figma to be thrown away. Only the size goes back; the bridge builds the usual error.
+      if (typeof capBytes === 'number' && capBytes > 0 && json.length > capBytes) {
+        figma.ui.postMessage({ kind: 'response', id, oversize: json.length });
+        return;
+      }
       figma.ui.postMessage({ kind: 'response', id, resultJson: json });
       return;
     }
@@ -6348,7 +6387,9 @@ figma.ui.onmessage = async (msg: ToolRequest | any) => {
       try { figma.commitUndo(); } catch {}
     }
     try {
-      return await handle(msg.method, msg.params ?? {}, msg.id);
+      // The read cap the bridge enforces (read methods only) rides along so the walk can spend it.
+      const callParams = typeof msg.readCapBytes === 'number' ? { ...(msg.params ?? {}), __capBytes: msg.readCapBytes } : (msg.params ?? {});
+      return await handle(msg.method, callParams, msg.id);
     } finally {
       if (mutates) {
         // Close this call's own undo group: one tool call = one Cmd-Z step.
@@ -6363,7 +6404,7 @@ figma.ui.onmessage = async (msg: ToolRequest | any) => {
     } else {
       result = await run();
     }
-    postResponse(msg.id, result);
+    postResponse(msg.id, result, typeof msg.readCapBytes === 'number' ? msg.readCapBytes : undefined);
   } catch (err) {
     // Only touch err.message. Reading err.stack triggers V8's lazy
     // source-position walk which on hot error paths is precisely what

@@ -45,6 +45,8 @@ export interface WSResponse {
   id: string;
   result?: unknown;
   error?: string;
+  // A read the plugin found over the cap the bridge sent it: only the size comes back, no result.
+  oversize?: number;
 }
 
 export interface WSEvent {

@@ -542,7 +542,9 @@
           // `resultJson` is the result already serialised by the plugin (one JSON.stringify
           // in the main thread instead of a structured clone of the whole object graph plus
           // a second stringify here): spliced into the frame as-is.
-          if (typeof msg.resultJson === 'string' && ws && ws.readyState === 1) {
+          if (typeof msg.oversize === 'number') {
+            send({ id: msg.id, oversize: msg.oversize });
+          } else if (typeof msg.resultJson === 'string' && ws && ws.readyState === 1) {
             ws.send('{"id":' + JSON.stringify(msg.id) + ',"result":' + msg.resultJson + '}');
           } else {
             send({ id: msg.id, result: msg.result, error: msg.error });

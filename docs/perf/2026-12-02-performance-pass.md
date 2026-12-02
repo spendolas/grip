@@ -48,10 +48,13 @@ then `export_node` 0.54M ms (p50 157 ms, p95 1.3 s), then `search_nodes` (p50 1.
 - Compact JSON: 30 to 65 % fewer result bytes and tokens.
 - `get_audit`: about 35 % less work per node from single reads, no UI freeze, no 10 s timeout up to the 60 s budget.
 
+## Done in the follow-up PR
+
+- Byte-aware read budget: the bridge sends its read cap with each read request, the walk spends it, and one call returns a truncated tree (stubs, `truncated:true`, `truncatedReason:'size'`) instead of `read_too_large` after the full walk.
+- A read still over the cap (for example `maxNodes:0`) is refused inside the plugin: only its size goes back, the bridge builds the same `read_too_large` error.
+
 ## Not done, recommended next
 
-- Make the default node read cheaper or byte-aware: either a default `maxNodes` near 100 for full reads, or stop descending when the estimated payload passes the cap, so one call returns a truncated tree instead of an error after 1.4 s.
-- Ask the plugin to refuse an over-cap read before shipping it (the plugin now knows the size for free when it stringifies).
 - Per-session rate limit (30/s) as an env knob for bulk tooling.
 - `search_nodes` across all pages (p95 13.7 s in real traffic): page batching already exists, the cost is `loadAsync` per page.
 

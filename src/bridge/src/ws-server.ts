@@ -1097,7 +1097,7 @@ export class PluginBridge extends EventEmitter {
     });
     // timeoutMs: this call's budget, counted from now. The plugin uses it to skip
     // a write that would only start after the bridge has already given up on it.
-    session.ws.send(JSON.stringify({ id, method, params, timeoutMs }));
+    session.ws.send(JSON.stringify({ id, method, params, timeoutMs, ...(READ_METHODS.has(method) ? { readCapBytes: READ_SOFT_CAP_BYTES } : {}) }));
   }
 
   private onTimeout(id: string): void {
@@ -1847,17 +1847,19 @@ export class PluginBridge extends EventEmitter {
       // Read-specific soft cap (much lower than the 8MB OOM guard, tuned to the
       // MCP token budget). A too-large read would overflow the client AND poison
       // context for the rest of the session — refuse early with the remedy.
-      if (READ_METHODS.has(pending.method) && raw.length > READ_SOFT_CAP_BYTES) {
+      // `oversize`: the plugin saw the result was over the cap it was given and sent only the size.
+      const size = typeof msg.oversize === 'number' ? msg.oversize : raw.length;
+      if (READ_METHODS.has(pending.method) && size > READ_SOFT_CAP_BYTES) {
         pending.reject(new Error(
-          `read_too_large: '${pending.method}' returned ${Math.round(raw.length / 1024)}KB, over the ${Math.round(READ_SOFT_CAP_BYTES / 1024)}KB read cap — ` +
+          `read_too_large: '${pending.method}' returned ${Math.round(size / 1024)}KB, over the ${Math.round(READ_SOFT_CAP_BYTES / 1024)}KB read cap — ` +
           `this would overflow the MCP result token budget and re-cost every turn. Narrow it: pass \`properties\` (a field whitelist that recurses to the whole tree, e.g. properties:["name","variantProperties"]) and/or lower \`depth\`/\`maxNodes\`. ` +
           `For a genuinely-full dump, use export_node format:"JSON" with a \`path\` (writes to disk, no token limit). Raise GRIP_READ_CAP_BYTES only if your client's budget is larger.`,
         ));
         return;
       }
-      if (raw.length > RESPONSE_SOFT_CAP_BYTES) {
+      if (size > RESPONSE_SOFT_CAP_BYTES) {
         pending.reject(new Error(
-          `response_too_large: ${Math.round(raw.length / 1024)}KB exceeds ${Math.round(RESPONSE_SOFT_CAP_BYTES / 1024)}KB. ` +
+          `response_too_large: ${Math.round(size / 1024)}KB exceeds ${Math.round(RESPONSE_SOFT_CAP_BYTES / 1024)}KB. ` +
           `For reads: re-call with depth + maxNodes to bound it (e.g. depth:3, maxNodes:500), or reload the plugin if it predates the nodeBudget cap. ` +
           `For a large export (esp. video): raise GRIP_RESPONSE_CAP_BYTES on the daemon.`,
         ));

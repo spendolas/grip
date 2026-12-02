@@ -440,4 +440,46 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   assert.strictEqual(r.result.truncated, true);
 }
 
+// ---- byte-aware read budget and plugin-side oversize rejection
+{
+  const P = makePlugin();
+  P.figma.mixed = Symbol('mixed');
+  const root = P.node('FRAME', P.page1);
+  root.children = [];
+  for (let i = 0; i < 300; i++) { const c = P.node('RECTANGLE'); c.name = 'Rectangle number ' + i; c.parent = root; root.children.push(c); }
+  let n = 0;
+  const get = (params, readCapBytes) => {
+    const rid = 'cap' + ++n;
+    const done = new Promise((res) => { const orig = P.figma.ui.postMessage; P.figma.ui.postMessage = (m) => { orig(m); if (m && m.kind === 'response' && m.id === rid) { P.figma.ui.postMessage = orig; res(JSON.parse(JSON.stringify(m))); } }; });
+    P.figma.ui.onmessage({ kind: 'request', id: rid, method: 'get_node', params, readCapBytes });
+    return done;
+  };
+  const size = (r) => (r.resultJson ?? JSON.stringify(r.result)).length;
+  const full = await get({ nodeId: root.id });
+  const fullSize = size(full);
+  assert.ok(fullSize > 20000, 'fixture is big enough to need a cap: ' + fullSize);
+  assert.ok(!JSON.parse(full.resultJson ?? JSON.stringify(full.result)).truncated, 'no cap sent: nothing truncated');
+  // old UI (no rawResponse): object results, and a byte budget still applies
+  const cap = 8000;
+  const capped = await get({ nodeId: root.id }, cap);
+  const tree = capped.result;
+  assert.ok(tree.truncated === true && tree.truncatedReason === 'size', 'tree truncated by size ' + JSON.stringify(capped).slice(0, 500) + ' full=' + fullSize + ' tail=' + JSON.stringify(capped).slice(-300));
+  assert.ok(size(capped) <= cap, `result fits the cap: ${size(capped)} <= ${cap}`);
+  const stubs = tree.children.filter((c) => c.childCount !== undefined && !('x' in c));
+  assert.ok(tree.children.length > 5 && stubs.length > 0, 'some children in full, the rest as stubs');
+  assert.ok(stubs.every((c) => c.id && c.name && c.type), 'stubs keep id, name, type');
+  assert.ok((tree.omittedChildren ?? 0) + tree.children.length === 300, 'every child is a full node, a stub or counted as omitted');
+  // a node cut by the budget loses nothing it was not asked to keep: explicit maxNodes still wins
+  const few = await get({ nodeId: root.id, maxNodes: 3 }, 1e6);
+  assert.strictEqual(few.result.children.filter((c) => 'x' in c).length, 3);
+  // maxNodes:0 opts out of the budget; with a UI that takes pre-serialised results the plugin
+  // then refuses to ship what the bridge would refuse anyway
+  P.figma.ui.onmessage({ kind: 'welcome', rawResponse: true });
+  const over = await get({ nodeId: root.id, maxNodes: 0 }, 5000);
+  assert.ok(typeof over.oversize === 'number' && over.oversize > 5000, 'over-cap read: only the size is sent');
+  assert.ok(!('resultJson' in over) && !('result' in over));
+  const under = await get({ nodeId: root.id, maxNodes: 0 }, 1e7);
+  assert.ok(typeof under.resultJson === 'string', 'under the cap: shipped');
+}
+
 console.log('plugin-mutex: ok');
