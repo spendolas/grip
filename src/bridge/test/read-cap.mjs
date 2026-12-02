@@ -6,6 +6,14 @@ import { createServer as createNetServer } from 'node:net';
 import { WebSocket } from 'ws';
 
 process.env.GRIP_READ_CAP_BYTES = '1000';
+const { toolInputSchema, TOOLS } = await import('../dist/tools.js');
+for (const t of ['get_node', 'get_nodes', 'get_selection', 'get_page']) {
+  const d = toolInputSchema(t).properties.detail;
+  assert.deepStrictEqual(d && d.enum, ['lean', 'standard', 'full'], `${t} advertises detail`);
+  assert.match(d.description, /lean/);
+  assert.ok(TOOLS.find((x) => x.name === t).schema.safeParse({ ...(t === 'get_node' ? { nodeId: '1:1' } : t === 'get_nodes' ? { nodeIds: ['1:1'] } : {}), detail: 'lean' }).success, `${t} accepts detail`);
+  assert.ok(!TOOLS.find((x) => x.name === t).schema.safeParse({ nodeId: '1:1', nodeIds: ['1:1'], detail: 'bogus' }).success, `${t} refuses an unknown detail`);
+}
 process.env.GRIP_NO_UPDATE_CHECK = '1';
 const { PluginBridge } = await import('../dist/ws-server.js');
 setTimeout(() => { console.error('read-cap.mjs: timed out'); process.exit(1); }, 30_000).unref();
@@ -31,7 +39,7 @@ for (let i = 0; i < 200 && !bridge.snapshot().plugins.some((x) => x.hello); i++)
 const mcp = { id: 'mcp-1', activeFileId: null, bind: { key: 'kCap' }, subscriptions: { selection: false, document: false, currentPage: false }, rateBucket: { tokens: 1e9, lastRefillMs: Date.now() }, toolScopeSpec: null, updateNoticeSent: true };
 
 let r = await settle(bridge.request('get_node', { nodeId: '1:1' }, mcp));
-assert.ok(!r.ok && /^read_too_large: 'get_node' returned 5KB, over the 1KB read cap/.test(r.e.message), 'an oversize reply is read_too_large: ' + (r.e && r.e.message));
+assert.ok(!r.ok && /^read_too_large: 'get_node' returned 5KB, over the 1KB read cap/.test(r.e.message) && /detail:"lean"/.test(r.e.message), 'an oversize reply is read_too_large: ' + (r.e && r.e.message));
 assert.strictEqual(frames[0].readCapBytes, 1000, 'a read request carries the cap');
 mode = 'ok';
 r = await settle(bridge.request('get_node', { nodeId: '1:1' }, mcp));

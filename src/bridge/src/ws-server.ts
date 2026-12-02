@@ -1852,7 +1852,7 @@ export class PluginBridge extends EventEmitter {
       if (READ_METHODS.has(pending.method) && size > READ_SOFT_CAP_BYTES) {
         pending.reject(new Error(
           `read_too_large: '${pending.method}' returned ${Math.round(size / 1024)}KB, over the ${Math.round(READ_SOFT_CAP_BYTES / 1024)}KB read cap — ` +
-          `this would overflow the MCP result token budget and re-cost every turn. Narrow it: pass \`properties\` (a field whitelist that recurses to the whole tree, e.g. properties:["name","variantProperties"]) and/or lower \`depth\`/\`maxNodes\`. ` +
+          `this would overflow the MCP result token budget and re-cost every turn. Narrow it: pass detail:"lean" (names and structure) or "standard", or \`properties\` (a field whitelist that recurses to the whole tree, e.g. properties:["name","variantProperties"]) and/or lower \`depth\`/\`maxNodes\`. ` +
           `For a genuinely-full dump, use export_node format:"JSON" with a \`path\` (writes to disk, no token limit). Raise GRIP_READ_CAP_BYTES only if your client's budget is larger.`,
         ));
         return;

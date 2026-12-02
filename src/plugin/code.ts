@@ -562,13 +562,29 @@ interface SerializeOpts {
   // collapse to stubs and the node carries `truncated: true`.
   // `bytes` / `stubBytes` (only on reads the bridge sent a cap for): the serialized size this
   // call may still spend on full nodes, and on collapsed stubs once that is gone.
-  budget?: { remaining: number; bytes?: number; stubBytes?: number };
+  budget?: { remaining: number; bytes?: number; stubBytes?: number; cutBySize?: boolean };
 }
 
 // Default ceilings for node-level reads when the caller doesn't override.
 // Generous enough for real components, bounded enough to return fast.
 const DEFAULT_READ_DEPTH = 12;
 const DEFAULT_READ_NODE_BUDGET = 3000;
+
+// `detail` presets for node reads: named `properties` whitelists. 'full' (the default) is no
+// whitelist. A read costs one Figma property read per field per node (10 to 100 us each), so a
+// lean read is about 25x cheaper per node than a full one. An explicit `properties` list wins.
+const DETAIL_LEAN = ['visible', 'locked'];
+const DETAIL_STANDARD = [
+  ...DETAIL_LEAN,
+  'x', 'y', 'width', 'height', 'rotation', 'opacity', 'blendMode', 'clipsContent', 'isMask',
+  'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius',
+  'layoutMode', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'itemSpacing', 'counterAxisSpacing', 'primaryAxisSizingMode', 'counterAxisSizingMode',
+  'primaryAxisAlignItems', 'counterAxisAlignItems', 'layoutWrap', 'layoutAlign', 'layoutGrow', 'layoutPositioning', 'layoutSizingHorizontal', 'layoutSizingVertical',
+  'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
+  'characters', 'fontSize', 'fontName', 'textAlignHorizontal', 'textAlignVertical', 'textAutoResize', 'textCase', 'textDecoration', 'lineHeight', 'letterSpacing',
+  'fillStyleId', 'strokeStyleId', 'effectStyleId', 'textStyleId',
+  'componentId', 'componentName', 'variantProperties',
+];
 
 function focusedSlideCtx(): Record<string, unknown> {
   try {
@@ -996,7 +1012,7 @@ async function serializeNode(
       if (opts.stubs !== true && !budgetSpent) out.childCount = kids.length;
       else { const list: any[] = []; for (const c of kids) pushStub(list, c); out.children = list; }
       if (kids.length) out.truncated = true;
-      if (budgetSpent && bud && bud.bytes !== undefined && bud.bytes <= 0 && kids.length) out.truncatedReason = 'size';
+      if (budgetSpent && bud && bud.bytes !== undefined && bud.bytes <= 0 && kids.length) { out.truncatedReason = 'size'; bud.cutBySize = true; }
     } else {
       const childOpts: SerializeOpts = { ...opts, depth: opts.depth + 1, includeParent: false };
       const out2: any[] = [];
@@ -1005,7 +1021,7 @@ async function serializeNode(
           if (spent()) {
             pushStub(out2, c);
             out.truncated = true;
-            if (opts.budget.bytes !== undefined && opts.budget.bytes <= 0) out.truncatedReason = 'size';
+            if (opts.budget.bytes !== undefined && opts.budget.bytes <= 0) { out.truncatedReason = 'size'; opts.budget.cutBySize = true; }
             continue;
           }
           opts.budget.remaining -= 1;
@@ -1239,7 +1255,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       await page.loadAsync();
       const opts = serializeOptsFrom(params, depth);
       const tree = await serializeNode(page, opts);
-      return applyTreeFilters(tree, params);
+      return noteIfCut(opts, applyTreeFilters(tree, params));
     }
     case 'get_node': {
       const n = await getNode(params.nodeId);
@@ -1248,7 +1264,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         ? clampDepth(params.depth)
         : (include ? DEFAULT_READ_DEPTH : 0);
       const opts = serializeOptsFrom(params, depth, { includeChildren: include, includeParent: true });
-      return await serializeNode(n, opts);
+      return noteIfCut(opts, await serializeNode(n, opts));
     }
     case 'get_nodes': {
       const ids: string[] = asIds(params.nodeIds);
@@ -1267,7 +1283,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
           out.push({ id, error: (err as Error).message });
         }
       }
-      return out;
+      return noteIfCut(opts, out);
     }
     case 'get_selection': {
       const include = params.includeChildren !== false;
@@ -1286,7 +1302,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       for (const n of selPage.selection) {
         out.push(await serializeNode(n, opts));
       }
-      return out;
+      return noteIfCut(opts, out);
     }
     case 'get_styles': {
       const [paints, texts, effects, grids] = await Promise.all([
@@ -4109,16 +4125,17 @@ function clampDepth(d: number | undefined): number {
 }
 
 function serializeOptsFrom(params: any, maxDepth: number, override: Partial<SerializeOpts> = {}): SerializeOpts {
+  const preset = params.detail === 'lean' ? DETAIL_LEAN : params.detail === 'standard' ? DETAIL_STANDARD : undefined;
   const properties = Array.isArray(params.properties) && params.properties.length
     ? new Set<string>(params.properties)
-    : undefined;
+    : preset ? new Set<string>(preset) : undefined;
   // Node budget: caller may pass maxNodes; 0 / negative means unbounded
   // (explicit opt-out). Omitted → DEFAULT_READ_NODE_BUDGET so a fat
   // selection can't run for minutes and trip the caller's watchdog.
   const maxNodes = params.maxNodes;
   const budget = maxNodes === 0 || (typeof maxNodes === 'number' && maxNodes < 0)
     ? undefined
-    : { remaining: typeof maxNodes === 'number' ? maxNodes : DEFAULT_READ_NODE_BUDGET } as { remaining: number; bytes?: number; stubBytes?: number };
+    : { remaining: typeof maxNodes === 'number' ? maxNodes : DEFAULT_READ_NODE_BUDGET } as { remaining: number; bytes?: number; stubBytes?: number; cutBySize?: boolean };
   // Byte-aware budget: the bridge refuses a read over its cap (read_too_large) only after the
   // whole walk and transfer. Spending the cap as the walk goes lets one call return a truncated
   // tree (collapsed stubs, truncated:true) instead of an error plus a retry. 80 % for full
@@ -4141,6 +4158,19 @@ function serializeOptsFrom(params: any, maxDepth: number, override: Partial<Seri
     budget,
     ...override,
   };
+}
+
+// A read cut by the size cap tells the agent what happened and what to do (on the first node
+// returned; the cut nodes themselves carry truncated:true + truncatedReason:'size').
+function noteIfCut<T>(opts: SerializeOpts, result: T): T {
+  if (opts.budget && opts.budget.cutBySize) {
+    const first: any = Array.isArray(result) ? result[0] : result;
+    if (first && typeof first === 'object') {
+      first.sizeNote = 'Cut at the read size cap: nodes with truncated:true + truncatedReason:\'size\' list their children as stubs (id, name, type, childCount). ' +
+        'Read a stub with get_node, or re-read with detail:\'lean\' (names and structure) or \'standard\' to fit more nodes.';
+    }
+  }
+  return result;
 }
 
 // Trim a serialized tree by node type / name regex post-walk. Cheaper to

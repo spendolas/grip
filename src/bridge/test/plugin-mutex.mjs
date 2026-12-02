@@ -469,6 +469,17 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   assert.ok(tree.children.length > 5 && stubs.length > 0, 'some children in full, the rest as stubs');
   assert.ok(stubs.every((c) => c.id && c.name && c.type), 'stubs keep id, name, type');
   assert.ok((tree.omittedChildren ?? 0) + tree.children.length === 300, 'every child is a full node, a stub or counted as omitted');
+  assert.match(tree.sizeNote, /detail:'lean'/, 'a cut read tells the agent what to do next');
+  // detail presets: lean = identity and structure, standard adds geometry, an explicit properties list wins
+  const lean = (await get({ nodeId: root.id, detail: 'lean' })).result;
+  assert.ok(!('x' in lean) && !('width' in lean) && lean.id && lean.name && lean.type, 'lean: identity only');
+  assert.ok(lean.children.length === 300 && !('width' in lean.children[0]), 'lean keeps the structure');
+  const std = (await get({ nodeId: root.id, detail: 'standard' })).result;
+  assert.ok(std.width === 10 && std.x === 0 && !('relativeTransform' in std) && !('constraints' in std), 'standard: geometry yes, transforms and constraints no');
+  const both = (await get({ nodeId: root.id, detail: 'lean', properties: ['width'] })).result;
+  assert.ok(both.width === 10 && !('x' in both), 'properties overrides detail');
+  assert.ok((await get({ nodeId: root.id, detail: 'full' })).result.x === 0, 'full is the unfiltered default');
+  assert.ok(size(await get({ nodeId: root.id, detail: 'lean' })) < size(await get({ nodeId: root.id, detail: 'standard' })) && size(await get({ nodeId: root.id, detail: 'standard' })) <= fullSize);
   // a node cut by the budget loses nothing it was not asked to keep: explicit maxNodes still wins
   const few = await get({ nodeId: root.id, maxNodes: 3 }, 1e6);
   assert.strictEqual(few.result.children.filter((c) => 'x' in c).length, 3);

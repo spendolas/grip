@@ -305,6 +305,7 @@ const RichRead = {
   pluginDataKeys: z.array(z.string()).optional(),
   includeBoundVariables: z.boolean().optional(),
   stubs: z.boolean().optional(),
+  detail: z.enum(['lean', 'standard', 'full']).optional(),
   properties: z.array(z.string()).optional(),
 };
 
@@ -385,7 +386,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_node',
-    description: 'Returns a single node with rich serialization. Defaults: depth 12, maxNodes 3000 (children beyond collapse to stubs with truncated:true). Pass depth:-1 + maxNodes:0 for the full tree. Also supports properties subset, parent stub, plugin data, variable bindings.',
+    description: 'Returns a single node, serialized. Defaults: depth 12, detail full; past the read size cap children collapse to stubs (truncated:true). detail "lean"|"standard" is cheaper; maxNodes:0 + depth:-1 lifts limits. Also: properties subset, parent stub, plugin data, variable bindings.',
     schema: z.object({
       nodeId: z.string(),
       ...RichRead,
@@ -1476,6 +1477,7 @@ const richReadProps = {
   pluginDataKeys: { type: 'array', items: { type: 'string' } },
   includeBoundVariables: { type: 'boolean' },
   stubs: { type: 'boolean', description: 'Default false: depth N is exactly N levels; a node cut off by depth carries childCount + truncated:true. true → list the next layer as {id,name,type,childCount} stubs.' },
+  detail: { type: 'string', enum: ['lean', 'standard', 'full'], description: "How much per node. full (default): every field. standard: geometry, layout, fills/strokes, text, style ids, component. lean: id/name/type/children only, ~25x cheaper per node. `properties` overrides." },
   properties: {
     type: 'array',
     items: { type: 'string' },
