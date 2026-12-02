@@ -69,6 +69,17 @@ if (want('payload')) {
   }
 }
 
+// 2b. a result that is a nested object graph (what real reads return), not one flat string
+if (want('payload')) {
+  await fresh();
+  const mk = (n) => `const a=[];for(let i=0;i<${n};i++)a.push({id:'1:'+i,name:'Layer '+i,type:'FRAME',x:i,y:i*2,width:100,height:50,visible:true,fills:[{type:'SOLID',color:{r:1,g:0.5,b:0.2},opacity:1}],children:[]});`;
+  for (const n of [2000, 8000]) {
+    const ms = []; let bytes = 0;
+    for (let i = 0; i < 5; i++) { const r = await call('run_script', { code: mk(n) + 'return a;', timeoutMs: 60000 }); ms.push(r.ms); bytes = r.bytes; }
+    rec(`payload.objects.${n}`, { ...stat(ms), bytes });
+  }
+}
+
 // 3. reads
 if (want('read')) {
   await fresh();

@@ -55,6 +55,21 @@ then `export_node` 0.54M ms (p50 157 ms, p95 1.3 s), then `search_nodes` (p50 1.
 - Per-session rate limit (30/s) as an env knob for bulk tooling.
 - `search_nodes` across all pages (p95 13.7 s in real traffic): page batching already exists, the cost is `loadAsync` per page.
 
-## Status
+## Live before and after (Plugin Dev, same machine, same file)
 
-Live before/after on the dev bridge needs the new bridge and plugin deployed to `~/.grip` (hot-reloads the plugin in every open Figma window, including the Penske file). That waits for Nikita's go-ahead; the after numbers get added here once it has run.
+Deployed 2026-12-02 22:35 CET to `~/.grip` (bridge plus plugin, previous bridge kept as `grip-bridge.prev.mjs`), daemon restarted, both plugin windows reconnected. Version string is still 0.12.0 because this is a branch build, not a release. Raw runs: `baseline-2026-12-02.json`, `after-2026-12-02.json` (first run, noisy: another file was busy) and the repeat runs quoted here.
+
+| Case | Before | After |
+|---|---|---|
+| Result as nested objects, 8,000 items | 586 ms, 3.2 MB on the wire | 384 to 406 ms, 1.5 MB (about 30 % faster) |
+| Result as nested objects, 2,000 items | 159 ms, 0.8 MB | 86 to 111 ms, 0.4 MB |
+| `get_node` lean read (380 nodes) | 79.8 KB | 27.7 KB (65 % smaller); time unchanged, 48 to 57 ms |
+| `get_node` depth 2 | 135 KB | 81 KB |
+| `search_nodes` TEXT | 7.0 KB | 4.9 KB |
+| `get_audit` on 377 nodes | 250 to 332 ms | 209 to 233 ms, and it no longer blocks Figma for the whole walk |
+| Flat 1 MB string result | 134 ms | 128 to 139 ms (unchanged, as expected: it never used the object path) |
+| Round trip, exports, writes | 2.8 ms, PNG 160 ms, map_nodes x40 16 ms | same within noise |
+
+Reading it honestly: the object-transfer gain is real (about 30 % end to end on realistic results, with the size cut included) but smaller than the 40 to 45 % the isolated test promised, because the bridge and MCP legs are unchanged. The biggest win for an agent is the byte and token cut, not latency. Variance between runs is 10 to 20 %, so differences under that are not claimed. Not fixed yet: a default `get_node` on 380 nodes still spends 1.4 to 1.5 s and then fails with `read_too_large` (the first item under "Not done").
+
+Note: `~/.grip-dev-sync` tracks `main`, so its next run replaces this branch build until PR 2 is merged.

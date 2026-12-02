@@ -1,0 +1,155 @@
+{
+  "file": "Plugin Dev",
+  "at": "2026-12-02T21:35:41.384Z",
+  "cases": {
+    "rtt.sequential": {
+      "n": 100,
+      "p50": 3.8,
+      "p95": 6.9,
+      "max": 17.7,
+      "mean": 4.2
+    },
+    "rtt.parallel64.totalMs": 109.5,
+    "payload.10KB": {
+      "n": 3,
+      "p50": 8.9,
+      "p95": 114.1,
+      "max": 114.1,
+      "mean": 43,
+      "bytes": 10270
+    },
+    "payload.100KB": {
+      "n": 3,
+      "p50": 30.2,
+      "p95": 69.3,
+      "max": 69.3,
+      "mean": 38.9,
+      "bytes": 102430
+    },
+    "payload.1000KB": {
+      "n": 3,
+      "p50": 343.7,
+      "p95": 860.1,
+      "max": 860.1,
+      "mean": 515.1,
+      "bytes": 1024031
+    },
+    "payload.4000KB": {
+      "n": 3,
+      "p50": 715,
+      "p95": 1284.4,
+      "max": 1284.4,
+      "mean": 875,
+      "bytes": 4096031
+    },
+    "get_node.default": {
+      "n": 5,
+      "p50": 1519.1,
+      "p95": 1803.1,
+      "max": 1803.1,
+      "mean": 1554.6,
+      "bytes": 471,
+      "err": "read_too_large: 'get_node' returned 680KB, over the 120KB read cap — this would "
+    },
+    "get_node.lean(name,type)": {
+      "n": 5,
+      "p50": 58.8,
+      "p95": 60.4,
+      "max": 60.4,
+      "mean": 58.4,
+      "bytes": 27680
+    },
+    "get_node.depth2": {
+      "n": 5,
+      "p50": 153.4,
+      "p95": 157.8,
+      "max": 157.8,
+      "mean": 151.5,
+      "bytes": 81210
+    },
+    "get_node.big.lean": {
+      "n": 2,
+      "p50": 3469,
+      "p95": 3469,
+      "max": 3469,
+      "mean": 3006.1,
+      "bytes": 472,
+      "err": "read_too_large: 'get_node' returned 1603KB, over the 120KB read cap — this would"
+    },
+    "find_with_criteria.TEXT": {
+      "n": 3,
+      "p50": 19.5,
+      "p95": 21.9,
+      "max": 21.9,
+      "mean": 20
+    },
+    "search_nodes.TEXT": {
+      "n": 3,
+      "p50": 14.1,
+      "p95": 18,
+      "max": 18,
+      "mean": 15.2,
+      "bytes": 4902
+    },
+    "get_audit.scope": {
+      "n": 3,
+      "p50": 209.1,
+      "p95": 239.1,
+      "max": 239.1,
+      "mean": 216.9,
+      "scanned": 377
+    },
+    "export.png@0.5": {
+      "n": 3,
+      "p50": 61.9,
+      "p95": 165.2,
+      "max": 165.2,
+      "mean": 95.6,
+      "bytes": 145
+    },
+    "export.png@1": {
+      "n": 3,
+      "p50": 160.1,
+      "p95": 177.4,
+      "max": 177.4,
+      "mean": 164.9,
+      "bytes": 147
+    },
+    "export.png@2": {
+      "n": 3,
+      "p50": 550.2,
+      "p95": 560.5,
+      "max": 560.5,
+      "mean": 542.4,
+      "bytes": 148
+    },
+    "export.svg": {
+      "n": 3,
+      "p50": 425.1,
+      "p95": 437.6,
+      "max": 437.6,
+      "mean": 425.6,
+      "bytes": 579702
+    },
+    "write.create_node.x40.sequential": {
+      "ms": 304.1,
+      "perCall": 7.6
+    },
+    "write.set_node_property.x40.sequential": {
+      "ms": 184.2,
+      "perCall": 4.6
+    },
+    "write.map_nodes.x40": {
+      "ms": 15.9
+    },
+    "write.create_tree.x40": {
+      "ms": 146
+    },
+    "write.run_script.create.x40": {
+      "ms": 90.6
+    },
+    "run_script.noop.x20": {
+      "perCall": 3.7
+    }
+  }
+}
