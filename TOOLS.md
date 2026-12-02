@@ -143,7 +143,7 @@ Find nodes by combination of filters. Paginated. When `type` is given it uses th
 - Params (any combination):
   - `pageId` — limit to one page (default current).
   - `scope` — limit to subtree under a nodeId.
-  - `allPages` — search every page (loads all).
+  - `allPages` — search every page, loading them one at a time. Time-budgeted per call (`timeBudgetMs`, default 10 s, max 55 s; `maxPages` bounds it too). When it stops early the result is `partial`/incomplete and carries `pages` (`total`, `searchedThrough`, `complete`, `remaining[]` first 25 `{id,name}`, `remainingCount`, `slowPages[]` pages that took 1.5 s or more to load), `nextPageCursor`/`nextNodeCursor` and a `hint` with the exact cursor to resume. Figma's thread yields between pages.
   - `name` — case-insensitive substring on node names.
   - `nameRegex` + `nameFlags` — regex on node names (default flags `i`).
   - `type` — single string or array of node types.

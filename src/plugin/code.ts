@@ -1500,6 +1500,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       let nextPageCursor: number | undefined; // set by bounded allPages (maxPages) or budget trip
       let nextNodeCursor: number | undefined; // set when budget trips mid-page
       let partial = false;
+      let allPagesInfo: Record<string, unknown> | undefined;
       if (params.scope) {
         scopes.push(await getNode(params.scope));
       } else if (Array.isArray(params.pageIds) && params.pageIds.length) {
@@ -1568,15 +1569,23 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (params.allPages) {
         const kids = figma.root.children;                    // cheap page stubs, no content load
         const mp = (typeof params.maxPages === 'number' && params.maxPages > 0) ? params.maxPages : Infinity;
-        const budget = Math.min(55000, Math.max(1000, typeof params.timeBudgetMs === 'number' ? params.timeBudgetMs : 45000));
+        // Default 10s (was 45s): a call that returns early with a cursor beats one that holds the
+        // agent and Figma's thread for most of a minute; the caller resumes with the cursor.
+        const budget = Math.min(55000, Math.max(1000, typeof params.timeBudgetMs === 'number' ? params.timeBudgetMs : 10000));
         const t0 = Date.now();
+        const searchYield = createYieldClock();
         const startPage = Math.max(0, params.pageCursor ?? 0);
         let startNode = Math.max(0, params.nodeCursor ?? 0);
         let processed = 0;
         let pi = startPage;
+        const slowPages: { id: string; name: string; loadMs: number }[] = [];
         for (; pi < kids.length && processed < mp; pi++, processed++, startNode = 0) {
           const pg = kids[pi] as PageNode;
+          const tl = Date.now();
           await pg.loadAsync();
+          const loadMs = Date.now() - tl;
+          if (loadMs >= 1500) slowPages.push({ id: pg.id, name: pg.name, loadMs });
+          await searchYield();
           let candidates: SceneNode[] | null = null;
           if (types && 'findAllWithCriteria' in pg) {
             try { candidates = (pg as any).findAllWithCriteria({ types }) as SceneNode[]; } catch { candidates = null; }
@@ -1584,7 +1593,10 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
           if (candidates) {
             let ni = startNode;
             for (; ni < candidates.length; ni++) {
-              if ((ni & 511) === 0 && Date.now() - t0 > budget) { partial = true; nextPageCursor = pi; nextNodeCursor = ni; break; }
+              if ((ni & 511) === 0) {
+                if (Date.now() - t0 > budget) { partial = true; nextPageCursor = pi; nextNodeCursor = ni; break; }
+                await searchYield();
+              }
               if (tryMatch(candidates[ni])) matches.push(candidates[ni]);
             }
             if (partial) break;
@@ -1596,6 +1608,16 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
           if (pi + 1 < kids.length && processed + 1 < mp && Date.now() - t0 > budget) { partial = true; nextPageCursor = pi + 1; nextNodeCursor = 0; break; }
         }
         if (!partial && processed >= mp && pi < kids.length) { nextPageCursor = pi; nextNodeCursor = 0; }  // stopped on maxPages, more remain
+        // Which pages were covered and which are left, so a partial answer is never mistaken for a full one.
+        const next = nextPageCursor ?? kids.length;
+        allPagesInfo = {
+          total: kids.length,
+          searchedThrough: Math.min(next, kids.length),   // pages [0, searchedThrough) are done (earlier calls included)
+          complete: next >= kids.length,
+          remaining: kids.slice(next, next + 25).map((k) => ({ id: k.id, name: k.name })),
+          remainingCount: Math.max(0, kids.length - next),
+          ...(slowPages.length ? { slowPages: slowPages.sort((a, b) => b.loadMs - a.loadMs).slice(0, 5) } : {}),
+        };
       }
       for (const root of scopes) {
         // Fast path: when types are given, use the NATIVE typed index
@@ -1634,6 +1656,10 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         ...(partial ? { partial: true } : {}),
         ...(nextPageCursor !== undefined ? { nextPageCursor } : {}),
         ...(nextNodeCursor !== undefined && nextNodeCursor > 0 ? { nextNodeCursor } : {}),
+        ...(allPagesInfo ? {
+          pages: allPagesInfo,
+          ...(allPagesInfo.complete ? {} : { hint: `Not every page was searched (${allPagesInfo.remainingCount} left, listed in pages.remaining). Call again with the same filters and pageCursor=${nextPageCursor}${nextNodeCursor ? ` nodeCursor=${nextNodeCursor}` : ''} to continue; pageIds=[...] targets specific pages.` }),
+        } : {}),
         results,
       };
     }

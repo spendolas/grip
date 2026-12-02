@@ -493,4 +493,26 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   assert.ok(typeof under.resultJson === 'string', 'under the cap: shipped');
 }
 
+// ---- search_nodes allPages: bounded batches, say what was covered and what is left
+{
+  const P = makePlugin();
+  P.figma.mixed = Symbol('mixed');
+  const a = P.node('RECTANGLE', P.page1); a.name = 'on page 1';
+  const b = P.node('RECTANGLE', P.page2); b.name = 'on page 2';
+  let r = await P.send('search_nodes', { allPages: true, type: 'RECTANGLE' });
+  assert.strictEqual(r.result.total, 2);
+  assert.deepStrictEqual(r.result.pages, { total: 2, searchedThrough: 2, complete: true, remaining: [], remainingCount: 0 }, 'a full search says so');
+  assert.ok(!('hint' in r.result) && !r.result.partial);
+  r = await P.send('search_nodes', { allPages: true, type: 'RECTANGLE', maxPages: 1 });
+  assert.strictEqual(r.result.total, 1);
+  assert.strictEqual(r.result.nextPageCursor, 1);
+  assert.deepStrictEqual(r.result.pages, { total: 2, searchedThrough: 1, complete: false, remaining: [{ id: '0:2', name: 'Page 2' }], remainingCount: 1 });
+  assert.match(r.result.hint, /1 left.*pageCursor=1/, 'the hint carries the cursor to resume');
+  r = await P.send('search_nodes', { allPages: true, type: 'RECTANGLE', maxPages: 1, pageCursor: 1 });
+  assert.deepStrictEqual(r.result.results.map((n) => n.id), [b.id]);
+  assert.strictEqual(r.result.pages.complete, true);
+  r = await P.send('search_nodes', { type: 'RECTANGLE' });
+  assert.ok(!('pages' in r.result), 'current-page searches carry no pages block');
+}
+
 console.log('plugin-mutex: ok');
