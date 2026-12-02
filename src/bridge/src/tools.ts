@@ -1477,7 +1477,7 @@ const richReadProps = {
   pluginDataKeys: { type: 'array', items: { type: 'string' } },
   includeBoundVariables: { type: 'boolean' },
   stubs: { type: 'boolean', description: 'Default false: depth N is exactly N levels; a node cut off by depth carries childCount + truncated:true. true → list the next layer as {id,name,type,childCount} stubs.' },
-  detail: { type: 'string', enum: ['lean', 'standard', 'full'], description: "How much per node. full (default): every field. standard: geometry, layout, fills/strokes, text, style ids, component. lean: id/name/type/children only, ~25x cheaper per node. `properties` overrides." },
+  detail: { type: 'string', enum: ['lean', 'standard', 'full'], description: "How much per node. full (default): every field. standard: geometry, layout, fills/strokes, text, style ids, component. lean: id/name/type/children only, ~10x faster and ~17x smaller (standard: ~1.5x faster, ~half the size). `properties` overrides." },
   properties: {
     type: 'array',
     items: { type: 'string' },

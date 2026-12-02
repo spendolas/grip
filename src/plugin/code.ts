@@ -572,7 +572,7 @@ const DEFAULT_READ_NODE_BUDGET = 3000;
 
 // `detail` presets for node reads: named `properties` whitelists. 'full' (the default) is no
 // whitelist. A read costs one Figma property read per field per node (10 to 100 us each), so a
-// lean read is about 25x cheaper per node than a full one. An explicit `properties` list wins.
+// lean read is about 10x faster and 17x smaller than a full one (standard: 1.5x, half the size; measured on a 380-node frame). An explicit `properties` list wins.
 const DETAIL_LEAN = ['visible', 'locked'];
 const DETAIL_STANDARD = [
   ...DETAIL_LEAN,

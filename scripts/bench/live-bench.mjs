@@ -91,6 +91,12 @@ if (want('read')) {
     const ms = []; let r; for (let i = 0; i < 5; i++) { r = await call('get_node', a); ms.push(r.ms); }
     rec(label, { ...stat(ms), bytes: r.bytes, err: r.err ? r.txt.slice(0, 80) : undefined });
   }
+  for (const lvl of ['lean', 'standard', 'full']) {
+    const ms = []; let r; for (let i = 0; i < 5; i++) { r = await call('get_node', { nodeId: MID, detail: lvl, maxNodes: 0, depth: -1 }); ms.push(r.ms); }
+    rec(`get_node.detail.${lvl}`, { ...stat(ms), bytes: r.bytes, err: r.err ? r.txt.slice(0, 80) : undefined });
+  }
+  { const ms = []; let r; for (let i = 0; i < 3; i++) { r = await call('search_nodes', { allPages: true, type: 'TEXT', textContains: 'zzzqq' }); ms.push(r.ms); }
+    const j = parse(r) || {}; rec('search_nodes.allPages', { ...stat(ms), complete: j.pages && j.pages.complete, pages: j.pages && j.pages.total }); }
   const bigMs = []; let br; for (let i = 0; i < 2; i++) { br = await call('get_node', { nodeId: BIG, properties: ['name', 'type'], depth: -1, maxNodes: 0 }); bigMs.push(br.ms); }
   rec('get_node.big.lean', { ...stat(bigMs), bytes: br.bytes, err: br.err ? br.txt.slice(0, 80) : undefined });
   const ids = (parse(await call('find_with_criteria', { scope: MID, types: ['TEXT'], maxResults: 20 })) || {}).results || [];

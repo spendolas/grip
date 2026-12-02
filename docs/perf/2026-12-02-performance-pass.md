@@ -86,3 +86,15 @@ Note: `~/.grip-dev-sync` tracks `main`, so its next run replaces this branch bui
 | Lean `get_node`, depth 2, `search_nodes`, round trip | unchanged | unchanged |
 
 The 17k-node lean read with `maxNodes:0` (explicit opt-out of the budget) still walks for 2.5 to 3.8 s and is then refused, as designed; the plugin now keeps the 1.6 MB instead of shipping it. Raw run: `after-readcap-2026-12-02.json`.
+
+## Live check of detail levels and all-pages search (PR 4 and 5 build, deployed 23:15 CET)
+
+Whole 380-node frame, `maxNodes:0`, `depth:-1` (so nothing is cut by the budget), median of 5:
+
+| `detail` | Time | Size |
+|---|---|---|
+| lean | 85 ms | 39 KB |
+| standard | 692 ms | 351 KB |
+| full | 1,050 ms | 680 KB |
+
+Lean is the real lever (about 12x faster, 17x smaller). Standard is only about 1.5x faster and half the size: the fields it keeps (fills, strokes, layout, text) are the expensive ones, so it buys context more than speed. Without `maxNodes:0` the budget cuts standard and full to fit the cap in one call instead of failing. `search_nodes` with `allPages` over Plugin Dev's 15 already-loaded pages: 455 ms, `complete:true` (a cold heavy file is not measurable here). Raw: `after-detail-search-2026-12-02.json`.

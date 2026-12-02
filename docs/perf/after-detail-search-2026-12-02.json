@@ -1,0 +1,97 @@
+{
+  "file": "Plugin Dev",
+  "at": "2026-12-02T22:13:23.354Z",
+  "cases": {
+    "get_node.default": {
+      "n": 5,
+      "p50": 159.1,
+      "p95": 193.7,
+      "max": 193.7,
+      "mean": 163.5,
+      "bytes": 101611
+    },
+    "get_node.lean(name,type)": {
+      "n": 5,
+      "p50": 46.9,
+      "p95": 62.5,
+      "max": 62.5,
+      "mean": 49.2,
+      "bytes": 27680
+    },
+    "get_node.depth2": {
+      "n": 5,
+      "p50": 101.4,
+      "p95": 125.3,
+      "max": 125.3,
+      "mean": 105.9,
+      "bytes": 81210
+    },
+    "get_node.detail.lean": {
+      "n": 5,
+      "p50": 85.5,
+      "p95": 86,
+      "max": 86,
+      "mean": 81.7,
+      "bytes": 39089
+    },
+    "get_node.detail.standard": {
+      "n": 5,
+      "p50": 692.2,
+      "p95": 783.9,
+      "max": 783.9,
+      "mean": 649.4,
+      "bytes": 525,
+      "err": "read_too_large: 'get_node' returned 351KB, over the 120KB read cap — this would "
+    },
+    "get_node.detail.full": {
+      "n": 5,
+      "p50": 1049.5,
+      "p95": 1317.4,
+      "max": 1317.4,
+      "mean": 1113.3,
+      "bytes": 525,
+      "err": "read_too_large: 'get_node' returned 680KB, over the 120KB read cap — this would "
+    },
+    "search_nodes.allPages": {
+      "n": 3,
+      "p50": 455.1,
+      "p95": 480.7,
+      "max": 480.7,
+      "mean": 455.9,
+      "complete": true,
+      "pages": 15
+    },
+    "get_node.big.lean": {
+      "n": 2,
+      "p50": 2955.1,
+      "p95": 2955.1,
+      "max": 2955.1,
+      "mean": 2322.5,
+      "bytes": 526,
+      "err": "read_too_large: 'get_node' returned 1603KB, over the 120KB read cap — this would"
+    },
+    "find_with_criteria.TEXT": {
+      "n": 3,
+      "p50": 13.3,
+      "p95": 13.5,
+      "max": 13.5,
+      "mean": 13.3
+    },
+    "search_nodes.TEXT": {
+      "n": 3,
+      "p50": 9.7,
+      "p95": 9.8,
+      "max": 9.8,
+      "mean": 9.6,
+      "bytes": 4902
+    },
+    "get_audit.scope": {
+      "n": 3,
+      "p50": 147.1,
+      "p95": 166.5,
+      "max": 166.5,
+      "mean": 151.3,
+      "scanned": 377
+    }
+  }
+}
