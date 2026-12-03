@@ -94,6 +94,7 @@ await live.server.connect(st);
 const client = new Client({ name: 't', version: '0' }, { capabilities: {} });
 await client.connect(ct);
 assert.match(client.getInstructions() ?? '', /Prefer the dedicated tools over run_script/, 'session instructions carry the table');
+assert.match(client.getInstructions() ?? '', /skill named "grip": invoke it/, 'session instructions name the skill');
 const run = (code) => client.callTool({ name: 'run_script', arguments: { code } });
 
 let r = await run('const n = await figma.getNodeByIdAsync(args.id); return n.name');
@@ -146,11 +147,23 @@ assert.ok(!('records' in (await H.measureScripts({ source: 'log' }))) && !('call
 const mt = JSON.parse((await client.callTool({ name: 'grip_measure', arguments: { source: 'records' } })).content[0].text);
 assert.strictEqual(mt.records.calls, 7);
 
+// ---------- 4b. skill pointer in hints; heavy page-wide walk warning ----------
+{
+  const h = H.scriptHint('const n = getNode(args.id); return n.name', 5, {});
+  assert.ok(h.text && h.text.includes('skill: "grip"'), 'hint points to the skill');
+  assert.ok(H.heavyWalk('const t = figma.root.children.flatMap(p => p.findAll(n => n.type === "TEXT"))'), 'pages loop with callback is heavy');
+  assert.ok(H.heavyWalk('await figma.loadAllPagesAsync(); return page.findAll(n => n.name === "x").length'), 'loadAllPages findAll is heavy');
+  assert.ok(!H.heavyWalk('return frame.findAll(n => n.visible).length'), 'subtree findAll is not flagged');
+  assert.ok(!H.heavyWalk('return figma.currentPage.findAllWithCriteria({types:["TEXT"]})'), 'criteria search is not flagged');
+  assert.ok(H.HEAVY_WALK_WARNING.includes('not blocked') && H.HEAVY_WALK_WARNING.includes('skill: "grip"'));
+}
+
 // ---------- 5. one table everywhere ----------
 {
   const rs = TOOLS.find((t) => t.name === 'run_script');
-  assert.ok(rs.description.length <= 620, 'run_script description stays short');
-  for (const c of ['find_with_criteria', 'get_node', 'map_nodes', 'create_tree', 'snapshot']) assert.ok(rs.description.includes(c), `description names ${c}`);
+  assert.ok(rs.description.length <= 1000, 'run_script description stays short');
+  assert.ok(rs.description.includes('skill: "grip"'), 'description points to the skill');
+  for (const c of ['find_with_criteria', 'get_node', 'map_nodes', 'create_tree', 'snapshot', 'replace_text', 'get_styles']) assert.ok(rs.description.includes(c), `description names ${c}`);
   assert.ok(rs.detail.includes(H.preferParagraph()), 'detail carries the full table');
   const skill = readFileSync(new URL('../../../skills/grip/SKILL.md', import.meta.url), 'utf8');
   assert.match(skill, /^---\nname: grip\ndescription: Use for ANY work in Figma/);

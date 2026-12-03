@@ -2,6 +2,15 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.15.1
+
+**Agents are pointed at the Grip skill from every place they meet `run_script`.** A real agent session never read the skill: its own rules said to invoke another skill first, and the skill only showed up in its list mid-session. It also ran a page-wide `findAll` that passed the 10 s budget and wedged the plugin. `run_script` itself is unchanged: nothing is removed or gated.
+
+- **Session instructions name the skill** and say to invoke it before the first Grip action and before any `run_script`.
+- **The `run_script` description now carries the "you want X, call Y" table** (short form) and the skill pointer, so it is in front of the agent at the moment of writing a script. Core description budget raised 7700 to 8100 bytes for it.
+- **Every hint ends with the skill pointer.**
+- **Heavy page-wide walk warning, never a block.** A `findAll`/`findOne` callback over a page, the root or every page (the spellings the existing guard does not reject, such as `page.findAll`, a pages loop, `loadAllPagesAsync`) gets a warning before it runs (an MCP log notification) and again in its result, whether it finished, failed or timed out, naming `find_with_criteria` / `snapshot` and the cost per layer. Shown every time, not limited like the hints.
+
 ## 0.15.0
 
 **Agents are steered from `run_script` to the dedicated tools, and you can measure whether it works. The in-place updater refreshes the agent skill too.**

@@ -16,7 +16,7 @@ import {
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
 import { SnapshotStore, snapshotTool, type SnapshotArgs } from './snapshot.js';
-import { scriptHint, classifyScript, recordScriptCall, measureScripts, preferParagraph, type MeasureArgs } from './script-hints.js';
+import { scriptHint, classifyScript, heavyWalk, HEAVY_WALK_WARNING, recordScriptCall, measureScripts, preferParagraph, type MeasureArgs } from './script-hints.js';
 import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
@@ -347,6 +347,13 @@ export function createSession(bridge: PluginBridge): LiveSession {
     // Per-call context the bridge fills in (time spent queued behind other
     // calls, a retry hint on plugin_working / plugin_busy / plugin_overloaded).
     const ctx: CallContext = {};
+    // Heavy page-wide findAll: warn BEFORE it runs (a log notification, which clients may show), and again
+    // in the result below. Never blocks.
+    const heavy = name === 'run_script' && typeof (args as any).code === 'string' && heavyWalk((args as any).code as string);
+    if (heavy) {
+      process.stderr.write(`[grip] warn ${sid} run_script heavy page-wide findAll\n`);
+      try { void server.sendLoggingMessage({ level: 'warning', logger: 'grip', data: HEAVY_WALK_WARNING }).catch(() => {}); } catch { /* best effort */ }
+    }
     const res = await callContext.run(ctx, () => handleCall(name, args));
     if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS || ctx.retryAfterMs !== undefined) {
       const meta: Record<string, unknown> = { ...((res as any)._meta ?? {}) };
@@ -397,6 +404,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         // A rejected script never ran: classify it for the record, but no hint (and none counted as shown).
         const rejected = /run_script_rejected/.test(String((res as any).content[0]?.text ?? ''));
         const h = rejected ? { patterns: classifyScript((args as any).code as string), text: undefined, pattern: undefined } : scriptHint((args as any).code as string, ms, scriptHintsShown);
+        if (heavy && !rejected) (res as any).content.push({ type: 'text' as const, text: HEAVY_WALK_WARNING });
         if (h.text) {
           (res as any).content.push({ type: 'text' as const, text: h.text });
           process.stderr.write(`[grip] hint ${sid} run_script ${h.pattern}\n`);

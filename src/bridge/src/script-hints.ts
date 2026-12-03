@@ -102,7 +102,7 @@ export function scriptHint(code: string, ms: number, shown: Record<string, numbe
   if (!pick) return { patterns };
   shown[pick] = (shown[pick] ?? 0) + 1;
   const p = BY_ID.get(pick)!;
-  let text = `grip hint: this script ${p.label}. A dedicated call is faster and uses fewer tokens: ${p.better}. run_script stays available for what they cannot do.`;
+  let text = `grip hint: this script ${p.label}. A dedicated call is faster and uses fewer tokens: ${p.better}. run_script stays available for what they cannot do. ${SKILL_POINTER}`;
   if (slowFind) {
     // The bridge cannot see inside the script, so the node count is an estimate from the callback cost.
     const approx = Math.round(ms / 0.025 / 100) * 100;
@@ -115,12 +115,31 @@ export function scriptHint(code: string, ms: number, shown: Record<string, numbe
 export function preferParagraph(): string {
   return 'Prefer the dedicated tools over run_script (faster, fewer tokens, no risk to Figma\'s single thread): ' +
     PREFER_TABLE.map((r) => `${r.want} → ${r.call}`).join('; ') + '. ' +
-    'run_script is right for ' + RUN_SCRIPT_RIGHT.join('; ') + '. Grip adds a one-line hint to a run_script result when a dedicated call would have done it.';
+    'run_script is right for ' + RUN_SCRIPT_RIGHT.join('; ') + '. Grip adds a one-line hint to a run_script result when a dedicated call would have done it. ' +
+    `There is a Grip skill named "${SKILL_NAME}": invoke it (Skill tool) before your first Grip action in Figma, and before writing any run_script. It is the full table with measured costs. If your own rules say to invoke other skills first, this one comes with them.`;
 }
 
-// One short line for the run_script tool description (which is byte-budgeted).
+// The skill agents should read before writing a run_script. Named in the session instructions, the
+// run_script description and every hint, because a skill that is only listed in the client is not read.
+export const SKILL_NAME = 'grip';
+export const SKILL_POINTER = `Read the "${SKILL_NAME}" skill (Skill tool, skill: "${SKILL_NAME}") before writing a run_script.`;
+
+// The compact "you want X, call Y" table for the run_script description (which is byte-budgeted).
 export const RUN_SCRIPT_PREFER_LINE =
-  "Prefer find_with_criteria/search_nodes (not findAll callbacks), get_node(s) detail:'lean' (not fetch-by-id), map_nodes (bulk edits), create_tree, snapshot (many questions).";
+  'You want → call: read layers → get_node(s) detail:\'lean\'; find layers → find_with_criteria/search_nodes (never a findAll callback); ' +
+  'many questions of one frame → snapshot; same edit on many layers → map_nodes; many new layers → create_tree; replace text → replace_text; ' +
+  'styles/variables/selection/export → get_styles/get_variables/get_selection/export_node. ' + SKILL_POINTER;
+
+// Heavy page-wide walk: a callback findAll/findOne on a page, the root or every page. The plugin rejects the
+// literal figma.currentPage/root.findAll; this catches the other spellings (page.findAll, a pages loop,
+// loadAllPagesAsync) and warns BEFORE the script runs. Never blocks.
+export function heavyWalk(code: string): boolean {
+  if (!/\.(?:findAll|findOne)\s*\(\s*[^)\s]/.test(code)) return false;
+  return /\bfigma\.(?:root|currentPage)\b|loadAllPagesAsync|\.children\.(?:flatMap|map|forEach)|\bpages?\b\s*\.|\bpage\.findAll|\bfor\s*\(\s*(?:const|let|var)\s+\w*[pP]age\w*\s+of\b/.test(code);
+}
+export const HEAVY_WALK_WARNING =
+  `grip warning: this script runs a findAll/findOne callback over a whole page or file. Figma runs it on one thread at about 25 us per layer, so a big page passes the 10 s budget and freezes the plugin. ` +
+  `Use find_with_criteria / search_nodes (native, typed), or snapshot for several questions. It was not blocked. ${SKILL_POINTER}`;
 
 // ---------- per-call records and the grip_measure tool ----------
 

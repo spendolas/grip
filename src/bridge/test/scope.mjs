@@ -89,7 +89,7 @@ const DIET = {
 for (const [name, kw] of Object.entries(DIET)) {
   const d = toolDetail(name);
   assert.ok(d, `${name} exists`);
-  assert.ok(d.description.length <= 620, `${name} description trimmed (was fat), got ${d.description.length}`);
+  assert.ok(d.description.length <= (name === 'run_script' ? 800 : 620), `${name} description trimmed (was fat), got ${d.description.length}`);
   assert.ok(d.detail && d.detail.length > 0, `${name} detail populated`);
   assert.ok(d.detail.includes(kw), `${name} detail retains relocated keyword "${kw}"`);
   assert.ok(d.description.includes('grip_capabilities'), `${name} description points to grip_capabilities`);
@@ -100,8 +100,9 @@ const coreDescBytes = TOOLS.filter((t) => _tis(t.name, _rs('core'))).reduce((a, 
 // (budget 7000 -> 7100 when the meta tool grip_update, always in scope, was added: +79 bytes. No existing description was touched.)
 // (7100 -> 7300 when the meta tool on_file, always in scope, was added: +215 bytes. No existing description was touched.)
 // (7300 -> 7500 when the meta tool copy_between_files, always in scope, was added: +171 bytes. No existing description was touched.)
+// (7700 -> 8100 in 0.15.1: the run_script description now carries the want->call table and the skill pointer.)
 // (7500 -> 7700 when the meta tool snapshot, always in scope, was added. No existing description was touched.)
-assert.ok(coreDescBytes < 7700, `core description bytes should drop below 7700, got ${coreDescBytes}`);
+assert.ok(coreDescBytes < 8100, `core description bytes should drop below 8100, got ${coreDescBytes}`);
 
 // grip_load_tools / mergeToolScope
 assert.ok(toolInScope('grip_load_tools', resolveToolScope('read')), 'grip_load_tools is meta (always listed)');
