@@ -1,0 +1,91 @@
+{
+  "file": "Plugin Dev",
+  "at": "2026-12-03T00:09:43.958Z",
+  "cases": {
+    "snapshot.mid.fill": {
+      "ms": 792.7,
+      "nodes": 378,
+      "readMs": 784,
+      "cutSubtrees": 0,
+      "bytes": 295
+    },
+    "snapshot.mid.query.x30": {
+      "n": 30,
+      "p50": 3.3,
+      "p95": 5.1,
+      "max": 6.6,
+      "mean": 3.5,
+      "avgBytes": 3426
+    },
+    "snapshot.mid.baseline.get_node_standard": {
+      "n": 4,
+      "p50": 173.9,
+      "p95": 184.7,
+      "max": 184.7,
+      "mean": 172.9
+    },
+    "snapshot.mid.baseline.search_nodes_TEXT": {
+      "n": 4,
+      "p50": 11.4,
+      "p95": 22.5,
+      "max": 22.5,
+      "mean": 14
+    },
+    "snapshot.mid.afterEdit": {
+      "staleReported": true,
+      "refreshed": true,
+      "ms": 920.3
+    },
+    "snapshot.mid.afterRefill.query": {
+      "ms": 3.1
+    },
+    "snapshot.big.fill": {
+      "ms": 14324.8,
+      "nodes": 5963,
+      "readMs": 14266,
+      "cutSubtrees": 5,
+      "bytes": 312
+    },
+    "snapshot.big.query.x30": {
+      "n": 30,
+      "p50": 4.8,
+      "p95": 6.5,
+      "max": 11.2,
+      "mean": 5,
+      "avgBytes": 8432
+    },
+    "snapshot.big.baseline.get_node_standard": {
+      "n": 4,
+      "p50": 176.9,
+      "p95": 184.5,
+      "max": 184.5,
+      "mean": 176.5
+    },
+    "snapshot.big.baseline.search_nodes_TEXT": {
+      "n": 4,
+      "p50": 182,
+      "p95": 231.8,
+      "max": 231.8,
+      "mean": 193.8
+    },
+    "snapshot.big.afterEdit": {
+      "staleReported": true,
+      "refreshed": true,
+      "ms": 12866.2
+    },
+    "snapshot.big.afterRefill.query": {
+      "ms": 6.4
+    },
+    "snapshot.health": {
+      "snapshots": 0,
+      "estHeapMB": 0,
+      "budgetMB": 256,
+      "fills": 2,
+      "hits": 64,
+      "refills": 2,
+      "evictions": 0,
+      "invalidations": 2,
+      "tooLarge": 0
+    }
+  }
+}

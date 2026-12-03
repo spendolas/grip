@@ -2,6 +2,10 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.14.1
+
+**Documentation only for agents: `snapshot` now states what the read costs.** Measured live: `lean` about 0.2 ms per layer, `standard` about 2 ms per layer (cut at about 6,000 layers by the 7 MB cap), questions 3 to 10 ms. Update the plugin too only to keep versions in step.
+
 ## 0.14.0
 
 **Agents can read a frame once and ask it many questions without touching Figma again. Update the plugin too.**

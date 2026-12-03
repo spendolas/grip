@@ -131,6 +131,46 @@ if (want('export')) {
   (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
 }
 
+// 4b. snapshot cache (0.14.0+): one fill, then questions from memory; compare with re-reading each time
+if (want('snapshot')) {
+  for (const [label, nodeId] of [['mid', MID], ['big', BIG]]) {
+    await fresh();
+    await call('snapshot', { nodeId, drop: true });
+    const fill = await call('snapshot', { nodeId });
+    const f = parse(fill);
+    if (fill.err || !f) { rec(`snapshot.${label}.fill`, { err: fill.txt.slice(0, 160) }); continue; }
+    rec(`snapshot.${label}.fill`, { ms: +fill.ms.toFixed(1), nodes: f.snapshot.nodes, readMs: f.snapshot.readMs, cutSubtrees: f.snapshot.cutSubtrees ?? 0, bytes: fill.bytes });
+    const qs = [
+      { where: { type: 'TEXT', fontSize: { max: 11.9 } }, select: ['id', 'path', 'fontSize'], limit: 50 },
+      { where: { type: 'TEXT' }, groupBy: 'fontFamily' },
+      { where: { hasStyle: false, type: ['FRAME', 'RECTANGLE'] }, select: ['id', 'path', 'fill'], limit: 50 },
+      { where: { type: 'INSTANCE' }, groupBy: 'componentName' },
+      { where: { type: 'TEXT' }, stat: 'fontSize' },
+    ];
+    const ms = []; let bytes = 0;
+    for (let rep = 0; rep < 6; rep++) for (const q of qs) { const r = await call('snapshot', { nodeId, ...q }); ms.push(r.ms); bytes += r.bytes; if (r.err) console.error('snapshot query error', r.txt.slice(0, 200)); }
+    rec(`snapshot.${label}.query.x${ms.length}`, { ...stat(ms), avgBytes: Math.round(bytes / ms.length) });
+    // what the agent pays today to ask one question: read the frame again (standard detail), or search_nodes
+    const reread = []; for (let i = 0; i < 4; i++) reread.push((await call('get_node', { nodeId, detail: 'standard' })).ms);
+    rec(`snapshot.${label}.baseline.get_node_standard`, stat(reread));
+    const srch = []; for (let i = 0; i < 4; i++) srch.push((await call('search_nodes', { scope: nodeId, type: 'TEXT' })).ms);
+    rec(`snapshot.${label}.baseline.search_nodes_TEXT`, stat(srch));
+    // change the file (a scratch frame created and deleted outside the snapshot), then ask again: stale -> one refill
+    const scratch = parse(await call('create_node', { type: 'FRAME', name: '__grip_snap_bench__', width: 10, height: 10, x: -99999, y: -99999 }));
+    const sid = scratch && (scratch.id || (scratch.node && scratch.node.id));
+    if (sid) await call('delete_node', { nodeId: sid });
+    const stale = parse(await call('snapshot', { nodeId, allowStale: true, count: true }));
+    const again = await call('snapshot', { nodeId, where: { type: 'TEXT' }, count: true });
+    const ag = parse(again);
+    rec(`snapshot.${label}.afterEdit`, { staleReported: !!(stale && stale.snapshot && stale.snapshot.stale), refreshed: !!(ag && ag.snapshot && ag.snapshot.refreshed), ms: +again.ms.toFixed(1) });
+    const hit = await call('snapshot', { nodeId, where: { type: 'TEXT' }, count: true });
+    rec(`snapshot.${label}.afterRefill.query`, { ms: +hit.ms.toFixed(1) });
+    await call('snapshot', { nodeId, drop: true });
+  }
+  const st = parse(await call('grip_health'));
+  rec('snapshot.health', st && st.snapshotCache);
+}
+
 // 5. writes (scratch frame, deleted at the end)
 if (want('write')) {
   await fresh();
