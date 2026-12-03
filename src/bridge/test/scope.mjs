@@ -53,7 +53,7 @@ const listFor = (spec) => {
   return TOOLS.map((t) => t.name).filter((n) => toolInScope(n, scope));
 };
 const core = listFor(null);
-assert.ok(core.length >= 40 && core.length <= 46, `core list size unexpected: ${core.length}`);
+assert.ok(core.length >= 40 && core.length <= 47, `core list size unexpected: ${core.length}`);
 assert.ok(core.includes('grip_health') && core.includes('run_script'));
 assert.ok(!core.includes('animation_style'));
 assert.strictEqual(listFor('all').length, TOOLS.length, 'all must list every tool');
@@ -100,9 +100,9 @@ const coreDescBytes = TOOLS.filter((t) => _tis(t.name, _rs('core'))).reduce((a, 
 // (budget 7000 -> 7100 when the meta tool grip_update, always in scope, was added: +79 bytes. No existing description was touched.)
 // (7100 -> 7300 when the meta tool on_file, always in scope, was added: +215 bytes. No existing description was touched.)
 // (7300 -> 7500 when the meta tool copy_between_files, always in scope, was added: +171 bytes. No existing description was touched.)
-// (7700 -> 8100 in 0.15.1: the run_script description now carries the want->call table and the skill pointer.)
+// (7700 -> 8100 in 0.15.1, 8100 -> 8200 in 0.15.2 for get_audit joining core: the run_script description now carries the want->call table and the skill pointer.)
 // (7500 -> 7700 when the meta tool snapshot, always in scope, was added. No existing description was touched.)
-assert.ok(coreDescBytes < 8100, `core description bytes should drop below 8100, got ${coreDescBytes}`);
+assert.ok(coreDescBytes < 8200, `core description bytes should drop below 8200, got ${coreDescBytes}`);
 
 // grip_load_tools / mergeToolScope
 assert.ok(toolInScope('grip_load_tools', resolveToolScope('read')), 'grip_load_tools is meta (always listed)');

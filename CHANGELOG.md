@@ -2,6 +2,10 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.15.2
+
+**`get_audit` is now in the default tool list.** The Grip skill tells agents to use `get_audit` for audits, but it lived in the `read` category, which the default `core` scope leaves out, so agents found no such tool and quietly fell back to `snapshot`. The skill and the tool list now agree. Core description budget raised 8100 to 8200 bytes for it. Nothing else changes.
+
 ## 0.15.1
 
 **Agents are pointed at the Grip skill from every place they meet `run_script`.** A real agent session never read the skill: its own rules said to invoke another skill first, and the skill only showed up in its list mid-session. It also ran a page-wide `findAll` that passed the 10 s budget and wedged the plugin. `run_script` itself is unchanged: nothing is removed or gated.

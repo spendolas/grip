@@ -87,7 +87,7 @@ export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'set_selection', 'scroll_to', 'map_nodes', 'create_page', 'set_current_page', 'delete_page',
   'apply_style', 'set_style', 'set_variable_value', 'bind_to_variable',
   'swap_instance', 'detach_instance', 'reset_instance_overrides', 'set_text_range_property', 'load_font',
-  'export_node', 'run_script',
+  'export_node', 'run_script', 'get_audit',
 ]);
 
 // --- Tool merging (phase 3): collapse "N verbs on one object" clusters into
