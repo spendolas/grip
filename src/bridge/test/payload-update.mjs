@@ -91,7 +91,7 @@ const G = await import('../dist/update.js');                  // the real public
 assert.equal(G.ASSET_PAYLOAD, 'grip-plugin-payload.json');
 assert.deepEqual(G.pluginAssets(), G.PLUGIN_ASSETS, 'the public flavour installs exactly the three plugin files');
 assert.deepEqual(L.pluginAssets(), { ...L.PLUGIN_ASSETS, 'grip-plugin-payload.json': 'payload.json' });
-assert.deepEqual([...G.UPDATE_ASSET_NAMES].sort(), ['SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'compat.json', 'grip-bridge.mjs', 'grip-plugin-code.js', 'grip-plugin-manifest.json', 'grip-plugin-ui.html']);
+assert.deepEqual([...G.UPDATE_ASSET_NAMES].sort(), ['SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'compat.json', 'grip-bridge.mjs', 'grip-plugin-code.js', 'grip-plugin-manifest.json', 'grip-plugin-ui.html', 'grip-skill.md']);
 
 const plugins = [{ pluginVersion: '0.9.6', protocol: 1, wsReady: true, hello: true }];
 const homeFor = (name) => { const h = join(tmp, name); mkdirSync(h, { recursive: true }); process.env.GRIP_HOME = h; return h; };

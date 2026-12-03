@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,6 +85,7 @@ function freshRelease(over = {}) {
     apiRaw: null,             // replace the API response body entirely
     apiStatus: 200,
     bridgeDelayMs: 0,
+    skill: null,              // text of grip-skill.md; null = the release has no skill asset (older releases)
     minPlugin: '0.7.0',       // what compat.json says
     compatRaw: null,          // replace compat.json's bytes entirely
     ...over,
@@ -99,6 +100,7 @@ function assetBytes(r) {
     'grip-plugin-code.js': r.files['code.js'],
     'grip-plugin-ui.html': r.files['ui.html'],
     'grip-plugin-manifest.json': r.files['manifest.json'],
+    ...(r.skill ? { 'grip-skill.md': Buffer.from(r.skill) } : {}),
     'compat.json': r.compatRaw ?? Buffer.from(JSON.stringify({ version: r.version, minPlugin: r.minPlugin }) + '\n'),
   };
 }
@@ -749,6 +751,58 @@ assert.strictEqual(U.releaseNotes('short'), 'short');
   // garbage install.json is treated as release
   writeFileSync(join(home, 'install.json'), '{nope');
   assert.strictEqual(U.readInstallRecord().source, 'release');
+}
+
+// ---------------------------------------------------------------- 3a. install also refreshes the agent skill
+{
+  const home = tmp('grip-upd-home-');
+  const claude = tmp('grip-upd-claude-');
+  env(home);
+  const oldCfg = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = claude;
+  const dest = join(claude, 'skills', 'grip', 'SKILL.md');
+  const managed = (v) => `---\nname: grip\nmetadata:\n  managed-by: grip-installer\n---\n${v}\n`;
+  try {
+    // a release without the asset (older releases): install works, no skill touched
+    freshRelease();
+    writeFileSync(join(home, 'grip-bridge.mjs'), 'OLD BRIDGE');
+    let r = await inst();
+    assert.strictEqual(r.status, 'updated');
+    assert.strictEqual(r.skill, undefined, 'no skill asset, no skill result');
+    assert.ok(!existsSync(dest));
+    // with the asset: installed, and signed through the sums like every other file
+    freshRelease({ skill: managed('v1') });
+    r = await inst();
+    assert.match(r.skill, /installed/);
+    assert.strictEqual(readFileSync(dest, 'utf8'), managed('v1'));
+    // a newer skill replaces our managed copy
+    freshRelease({ skill: managed('v2') });
+    r = await inst();
+    assert.strictEqual(readFileSync(dest, 'utf8'), managed('v2'));
+    // a hand-edited copy (no marker) is never overwritten
+    writeFileSync(dest, 'my own skill\n');
+    freshRelease({ skill: managed('v3') });
+    r = await inst();
+    assert.match(r.skill, /left .* alone/);
+    assert.strictEqual(readFileSync(dest, 'utf8'), 'my own skill\n');
+    // a skill the release ships but does not list in the signed sums is not trusted
+    rmSync(dest);
+    freshRelease({ skill: managed('v4'), sumsDrop: ['grip-skill.md'] });
+    r = await inst();
+    assert.strictEqual(r.skill, undefined);
+    assert.ok(!existsSync(dest));
+    // a skill whose bytes do not match the sums fails the whole install
+    freshRelease({ skill: managed('v5') });
+    release.bodies['grip-skill.md'] = Buffer.from('tampered');
+    await assert.rejects(inst(), /grip-skill\.md/);
+    // no Claude config folder: skipped quietly
+    process.env.CLAUDE_CONFIG_DIR = join(claude, 'missing');
+    freshRelease({ skill: managed('v6') });
+    r = await inst();
+    assert.match(r.skill, /no Claude config folder/);
+  } finally {
+    if (oldCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = oldCfg;
+  }
 }
 
 // ---------------------------------------------------------------- 3b. install-time rules: pin, compat, self-test, consent

@@ -247,10 +247,10 @@ test('asset names agree with the updater (src/bridge/dist/update.js)', async (t)
   assert.equal(U.ASSET_SUMS_SIG, SIG_ASSET);
   // the updater and the gate must cut the same footer marker
   assert.equal(U.INSTALL_MARKER, INSTALL_MARKER);
-  // nine release assets in all; the updater downloads seven of them (not the zip / the notices).
+  // ten release assets in all; the updater downloads eight of them (not the zip / the notices).
   // The installer is not among them: it ships only inside grip-install.zip.
-  assert.equal(REQUIRED_ASSETS.length, 9);
-  assert.deepEqual([...U.UPDATE_ASSET_NAMES].sort(), ['SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'compat.json', 'grip-bridge.mjs', 'grip-plugin-code.js', 'grip-plugin-manifest.json', 'grip-plugin-ui.html']);
+  assert.equal(REQUIRED_ASSETS.length, 10);
+  assert.deepEqual([...U.UPDATE_ASSET_NAMES].sort(), ['SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'compat.json', 'grip-bridge.mjs', 'grip-plugin-code.js', 'grip-plugin-manifest.json', 'grip-plugin-ui.html', 'grip-skill.md']);
   // the bridge pins at least one release public key (scripts/sign-release.mjs reads the same constant from source)
   assert.ok(U.RELEASE_PUBLIC_KEYS.length >= 1);
   // ...and those figma-plugin files all exist

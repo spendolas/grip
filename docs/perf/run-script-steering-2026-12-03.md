@@ -26,7 +26,7 @@ All 2,071 `run_script` calls in the daemon log (about 7.5 MB of real agent traff
 
 - **Hints.** One line, appended as an extra text block (the JSON result in `content[0]` is untouched), naming the better call and its measured cost. First 3 times per pattern per MCP session, then quiet; still counted. A callback `findAll` that ran 500 ms or more also gets the time and an estimated layer count (the bridge cannot see inside the script, so it divides by 25 us per layer and says "estimate"). Rejected scripts get nothing.
 - **Table.** `PREFER_TABLE` in `script-hints.ts` is the single source: a short line in the `run_script` description (core descriptions are byte-budgeted, so only tool names), the full table in its detail and in the session instructions, and in `skills/grip/SKILL.md` (a test keeps them in step).
-- **Skill.** Ships in `grip-install.zip`; the installer copies it to `~/.claude/skills/grip/` if that folder exists, never over a skill it does not manage.
+- **Skill.** Ships in `grip-install.zip` and as release asset `grip-skill.md`; the installer and the updater copy it to `~/.claude/skills/grip/` if that folder exists, never over a skill it does not manage.
 - **Measure.** Every `run_script` call appends `{time, bridge version, patterns, ms, ok, hinted}` to `script-calls.jsonl` in the Grip folder. `grip_measure` reports shares from those records (`records.byVersion` for before and after) and from the old log (`callLog`).
 
 ## How to read the result later
@@ -36,5 +36,5 @@ Run `grip_measure {source:'both'}` after a few days of use. The comparison that 
 ## Not done
 
 - No removal or gating of `run_script` (ruled out).
-- The skill is not refreshed by the in-place updater, only by the installer.
+- The updater refreshes the skill from the signed `grip-skill.md` release asset, under the same overwrite rule as the installer.
 - The pattern list is regex-based; a script built from strings or helper functions will not match.

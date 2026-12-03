@@ -28,6 +28,7 @@ import { INSTALL_WINDOW_MS, prepareInstall } from './pairing.js';
 import { BRIDGE_VERSION } from './types.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
+import { installSkillText } from './skill.js';
 import { chooseMcpName, validMcpName, type McpTarget } from './mcp-name.js';
 import { createInterface } from 'node:readline';   // phase 2B
 import { createForeignGuardFromFlavour, foreignCliLines, preflightForeign } from './foreign-guard.js';   // phase 2B
@@ -404,22 +405,7 @@ function installSkill(): string {
   if (noSkill) return 'skipped (--no-skill)';
   const src = [join(HERE, '..', 'skills', 'grip', 'SKILL.md'), join(HERE, 'skills', 'grip', 'SKILL.md')].find((p) => existsSync(p));
   if (!src) return 'not in this bundle';
-  const base = process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude');
-  if (!existsSync(base)) return 'no Claude config folder here';
-  const dest = join(base, 'skills', 'grip', 'SKILL.md');
-  try {
-    const next = readFileSync(src, 'utf8');
-    if (existsSync(dest)) {
-      const cur = readFileSync(dest, 'utf8');
-      if (cur === next) return 'already current';
-      if (!/managed-by:\s*grip-installer/.test(cur)) return `left ${dest} alone (it is not managed by the installer)`;
-    }
-    mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, next);
-    return `installed ${dest}`;
-  } catch (err) {
-    return `could not install: ${(err as Error).message}`;
-  }
+  return installSkillText(readFileSync(src, 'utf8'));
 }
 
 // Decided before anything is written, so a refusal leaves the disk untouched.

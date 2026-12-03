@@ -25,6 +25,7 @@ export const REQUIRED_ASSETS = [
   'grip-plugin-code.js',
   'grip-plugin-ui.html',
   'grip-plugin-manifest.json',
+  'grip-skill.md',
   'grip-install.zip',
   'compat.json',
   'THIRD-PARTY-NOTICES.txt',

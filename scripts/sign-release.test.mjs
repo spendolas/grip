@@ -120,7 +120,7 @@ test('the pinned keys are read from the real flavour file, and are Ed25519', () 
 
 test('the .sig is a required release asset', () => {
   assert.ok(REQUIRED_ASSETS.includes(SIG_NAME));
-  assert.equal(REQUIRED_ASSETS.length, 9);
+  assert.equal(REQUIRED_ASSETS.length, 10);
 });
 
 test('CLI: missing secret fails with a clear message; a good run succeeds', () => {

@@ -160,6 +160,7 @@ export async function runUpdateCli(argv: string[]): Promise<number> {
     out(`Updated ${r.from} -> ${r.to}.`);
     out(`  bridge  -> ${entry}  (previous kept as grip-bridge.prev.mjs; undo with: node ${entry} update --rollback)`);
     if (r.pluginFilesWritten?.length) out(`  plugin  -> ${gripHome()}/figma-plugin (${r.pluginFilesWritten.join(', ')})`);
+    if (r.skill) out(`  skill   -> ${r.skill}`);
     for (const d of r.pluginCopies?.updated ?? []) out(`  plugin  -> ${d} (the plugin you imported from there, refreshed)`);
     for (const k of r.pluginCopies?.skipped ?? []) out(`  plugin  -> ${k.dir} left alone (${k.reason}${k.reason === 'git_checkout' ? ': run git pull && npm run build there' : ''})`);
     out('Rolling back restores the bridge only; the plugin files stay at the new version.');

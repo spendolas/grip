@@ -14,7 +14,7 @@
 //                                                       is NOT a loose asset: alone it cannot run (it
 //                                                       reads grip-bridge.mjs next to itself), so it
 //                                                       ships only inside grip-install.zip.
-//   grip-plugin-code.js  grip-plugin-ui.html  grip-plugin-manifest.json
+//   grip-plugin-code.js  grip-plugin-ui.html  grip-plugin-manifest.json  grip-skill.md
 //                                                       plain copies of figma-plugin/*, which the
 //                                                       in-place updater downloads one by one
 //                                                       (Node has no built-in unzip)
@@ -316,6 +316,7 @@ export function packageRelease({ root, out }) {
     'grip-plugin-ui.html': src.pluginUi,
     'grip-plugin-manifest.json': src.pluginManifest,
     'grip-install.zip': zip,
+    'grip-skill.md': src.skill,
     'THIRD-PARTY-NOTICES.txt': src.notices,
     'compat.json': buildCompat(root, version),
     ...(payload ? { 'grip-plugin-payload.json': payload } : {}),

@@ -39,6 +39,7 @@
 //
 // ALL logging goes to stderr — stdout is the MCP transport.
 
+import { installSkillText } from './skill.js';
 import { createHash, createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import {
@@ -77,7 +78,10 @@ export function pluginAssets(): Record<string, string> {
   return FLAVOUR.payloadLoader ? { ...PLUGIN_ASSETS, [ASSET_PAYLOAD]: 'payload.json' } : PLUGIN_ASSETS;
 }
 // ---- payload loader end ----
-export const UPDATE_ASSET_NAMES = [ASSET_BRIDGE, ...Object.keys(PLUGIN_ASSETS), ASSET_SUMS, ASSET_SUMS_SIG, ASSET_COMPAT];
+// The agent skill (skills/grip/SKILL.md), a plain copy. Releases from 0.15.0 carry it; an older release
+// does not, so the updater treats it as optional on the consuming side (no asset or no sums line = skipped).
+export const ASSET_SKILL = 'grip-skill.md';
+export const UPDATE_ASSET_NAMES = [ASSET_BRIDGE, ...Object.keys(PLUGIN_ASSETS), ASSET_SKILL, ASSET_SUMS, ASSET_SUMS_SIG, ASSET_COMPAT];
 // release-page footer marker: everything from this line on is for GitHub
 // readers (install pointer), never part of an update notice. Appended by
 // scripts/release-gate.mjs (INSTALL_MARKER there).
@@ -1173,6 +1177,7 @@ export interface InstallResult {
   to?: string;
   home?: string;
   pluginFilesWritten?: string[];
+  skill?: string;
   restart?: 'scheduled' | 'not_managed' | 'none';
   next?: string[];            // clone_install: the commands to run instead
   reason?: string;            // incompatible_plugin / plugins_unverifiable: why
@@ -1355,6 +1360,9 @@ export async function installUpdate(o: InstallOptions): Promise<InstallResult> {
       }
       pluginBufs.push([localName, buf]);
     }
+    // The agent skill rides along when the release has it AND the signed sums list it (older releases: skipped).
+    let skillBuf: Buffer | undefined;
+    if (rel.assets[ASSET_SKILL] && sums.get(ASSET_SKILL)) skillBuf = await downloadVerified(rel, ASSET_SKILL, sums);
 
     // 2. the new bridge must run (and say its own version) before anything is replaced
     const home = resolve(gripHome());
@@ -1392,10 +1400,13 @@ export async function installUpdate(o: InstallOptions): Promise<InstallResult> {
     // The verified plugin files are in place: refresh the user's own imported copies too (best effort, never fatal).
     let pluginCopies: CopySyncResult | undefined;
     try { const r = syncPluginCopies(); if (r.updated.length || r.skipped.length) pluginCopies = r; } catch { /* advisory */ }
+    // Same rule as the installer (skill.ts): only into an existing Claude config folder, never over a skill we do not manage.
+    let skill: string | undefined;
+    if (skillBuf) { try { skill = installSkillText(skillBuf.toString('utf8')); } catch { /* advisory */ } }
     writeUpdateMarker({ version: rel.version, from: BRIDGE_VERSION, at: new Date().toISOString(), refreshed: pluginCopies?.updated.length ?? 0 });
 
     logErr(`update: installed ${BRIDGE_VERSION} -> ${rel.version} into ${home}`);
-    return { status: 'updated', from: BRIDGE_VERSION, to: rel.version, home, pluginFilesWritten: written, ...(pluginCopies ? { pluginCopies } : {}), ...(compatWarning ? { compatWarning } : {}), ...(staleWindows ? { staleWindows } : {}) };
+    return { status: 'updated', from: BRIDGE_VERSION, to: rel.version, home, pluginFilesWritten: written, ...(skill ? { skill } : {}), ...(pluginCopies ? { pluginCopies } : {}), ...(compatWarning ? { compatWarning } : {}), ...(staleWindows ? { staleWindows } : {}) };
   } finally {
     installing = false;
   }

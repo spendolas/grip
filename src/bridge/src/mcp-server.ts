@@ -557,6 +557,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
           to: r.to,
           restart: r.restart,
           pluginFilesWritten: r.pluginFilesWritten,
+          ...(r.skill ? { skill: r.skill } : {}),
           ...(r.pluginCopies ? { pluginCopies: r.pluginCopies } : {}),
           consent,
           next: installNextSteps(r.restart, r.pluginCopies),

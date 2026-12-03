@@ -29,7 +29,7 @@ test('requiredAssets: the payload asset only for a loader flavour', () => {
   const loader = requiredAssets({ payloadLoader: true });
   assert.equal(loader.length, REQUIRED_ASSETS.length + 1);
   assert.ok(loader.includes('grip-plugin-payload.json'));
-  assert.equal(REQUIRED_ASSETS.length, 9, 'the public list is unchanged');
+  assert.equal(REQUIRED_ASSETS.length, 10, 'the public list is unchanged');
 });
 
 test('isCompleteRelease honours the required list', () => {
@@ -92,7 +92,7 @@ test('a public flavour never packages a payload, even when one is lying around',
   const out = tmp('grip-pkg-');
   packageRelease({ root: r, out });
   assert.ok(!existsSync(join(out, PAYLOAD_NAME)));
-  assert.equal(readdirSync(out).length, 8);
+  assert.equal(readdirSync(out).length, 9);
 });
 
 // ---- signing check ----
