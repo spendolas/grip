@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RUN_SCRIPT_PREFER_LINE, preferParagraph } from './script-hints.js';
 
 // Tool definitions. The handler in mcp-server.ts forwards `name` and the
 // validated `params` over WS to the plugin, where the actual Plugin API
@@ -72,7 +73,7 @@ export const TOOL_CATEGORIES: Record<ToolCategory, string[]> = {
     'create_link_preview', 'create_slice', 'set_file_thumbnail', 'get_file_thumbnail_node'],
   storage: ['client_storage', 'set_plugin_data', 'get_shared_plugin_data', 'set_shared_plugin_data'],
   subscribe: ['subscribe'],
-  misc: ['notify', 'open_external_url', 'commit_undo', 'trigger_undo', 'save_version', 'ui',
+  misc: ['notify', 'open_external_url', 'grip_measure', 'commit_undo', 'trigger_undo', 'save_version', 'ui',
     'create_code_block', 'get_active_users', 'get_current_user',
     'set_buzz_asset_type', 'get_buzz_asset_type'],
 };
@@ -390,6 +391,14 @@ export const TOOLS: ToolDef[] = [
       drop: z.boolean().optional(),
       status: z.boolean().optional(),
     }),
+  },
+  {
+    name: 'grip_measure',
+    description:
+      "Report how run_script is being used: the share of calls matching each pattern that a dedicated tool replaces. {since?, source?}. More: grip_capabilities.",
+    detail:
+      "Reads the per-call records the bridge keeps (`<grip home>/script-calls.jsonl`, one line per run_script call: time, bridge version, matched patterns, duration, whether a hint was shown) and the daemon call log (every run_script's full code, no timestamps). `since`: '30m', '24h', '7d' or an ISO time (records only). `source`: 'records', 'log' or 'both' (default). Patterns: bulk_write (sets properties in a loop), create_loop, text_edit, findall_callback (findAll/findOne callback), fetch_by_id, child_loop, filter_rows, styles_vars_read, selection_read, plugin_data_read, export_call; each with its better call. Share = calls matching / all run_script calls, a call can match several. `records.byVersion` splits by bridge version so a before and after can be compared; `callLog` is the history from before the hints. Returns {records:{calls, matchedAny, matchedAnyPct, hinted, errors, p50Ms, p95Ms, patterns[], byVersion}, callLog:{calls, matchedAny, patterns[]}}.",
+    schema: z.object({ since: z.string().optional(), source: z.enum(['records', 'log', 'both']).optional() }),
   },
   {
     name: 'get_document',
@@ -1389,7 +1398,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'run_script',
     description:
-      "Execute JS inside the Figma plugin sandbox — for bulk ops / custom logic where many MCP calls would be slow. Body runs in an async IIFE (`await` works); return JSON-serializable → `{result, logs[], ms}`. CRITICAL: your code runs on Figma's single main thread and the bridge CANNOT interrupt it — a synchronous loop freezes Figma; Grip REJECTS freeze patterns with `run_script_rejected`. Prefer the gentle bulk helpers or the `map_nodes` tool. Call grip_capabilities {tool:'run_script'} for the sandbox API, helper signatures, and timeout/partial-mutation rules.",
+      "Run JS in the Figma plugin sandbox, for custom logic and what no tool covers. Async IIFE (`await` ok); return JSON → `{result, logs[], ms}`. Runs on Figma's single main thread and cannot be interrupted: a sync loop freezes Figma, so Grip REJECTS freeze patterns (`run_script_rejected`). " + RUN_SCRIPT_PREFER_LINE + " More: grip_capabilities {tool:'run_script'}.",
     detail:
       "Scope: `args`, `figma`, `serializeNode(n,opts)`, `coerce(v)`, `asIds(v)`, `log(...)`, `getNode(id)`, and the GENTLE bulk helpers `findNodes(query)`, `forEachNode(itemsOrQuery, fn, {chunk,budget})`, `mapNodes(...)`, `yieldNow()`. Do it the gentle way: `await forEachNode(findNodes({types:['TEXT']}), n => { n.opacity = 0.5 })` walks in yielding chunks; `findNodes({types,scope,name})` is a fast typed query (findAllWithCriteria); `await yieldNow()` breathes inside any hand-written loop and is SELF-PACING — it only does a real (throttled) thread yield about twice a second, so calling it every iteration is cheap (bounded work does zero real yields). For uniform bulk edits prefer the `map_nodes` tool (no JS). Keep returned payloads small (ids/counts, not deep trees). The injected `getNode(id)` fast-fails a removed/invalid id (node_not_found) instead of hanging. Default budget is 10s; pass `timeoutMs` (max 120000) for a known-heavy script. If a MUTATING script times out it may have PARTIALLY applied — re-read before retrying, never blind-retry. Guard detail: a frozen synchronous loop is unrecoverable until the tab is reloaded, so Grip inspects submitted code before eval and rejects freeze patterns — while(true)/for(;;) and page/document-wide figma.currentPage|root.findAll(...) — with a `run_script_rejected` error naming the problem and the better tool.",
     schema: z.object({
@@ -1473,8 +1482,14 @@ for (const t of TOOLS) {
 // Tools that never reach the plugin: on_file refuses them as targets.
 export const ON_FILE_REFUSED: ReadonlySet<string> = new Set([
   'on_file', 'copy_between_files', 'list_files', 'set_active_file', 'grip_health', 'grip_diagnose', 'grip_capabilities',
-  'grip_load_tools', 'grip_update', 'subscribe',
+  'grip_load_tools', 'grip_update', 'subscribe', 'grip_measure',
 ]);
+
+// The "you want X, call Y" table (script-hints.ts PREFER_TABLE) goes into run_script's detail too.
+{
+  const rs = TOOLS.find((x) => x.name === 'run_script');
+  if (rs) rs.detail = (rs.detail ?? '') + ' ' + preferParagraph();
+}
 
 // Extra `detail` appended to core tools (their `description` is byte-budgeted).
 // Kept here, apart from the long literals above, so independent edits don't collide.

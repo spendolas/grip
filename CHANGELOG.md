@@ -2,9 +2,16 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
-## 0.14.1
+## 0.15.0
 
-**Documentation only for agents: `snapshot` now states what the read costs.** Measured live: `lean` about 0.2 ms per layer, `standard` about 2 ms per layer (cut at about 6,000 layers by the 7 MB cap), questions 3 to 10 ms. Update the plugin too only to keep versions in step.
+**Agents are steered from `run_script` to the dedicated tools, and you can measure whether it works. Install or update through the installer to get the new agent skill.**
+
+- **Hints on `run_script`.** When a script fetches nodes by id, loops over children, walks with a `findAll` callback, filters node data in JS, sets properties or creates layers in a loop, edits text, or reads styles, variables, plugin data or the selection, the result gets one extra line naming the better call and why (measured costs included). Each hint shows the first 3 times per session, then stays quiet. A `findAll` callback that ran 500 ms or more also gets a slow-walk warning with the time and an estimated layer count. `run_script` itself is unchanged: nothing is removed or gated, and a script that was rejected gets no hint.
+- **One table everywhere.** The same "you want X, call Y" table, with the measured costs, is in the `run_script` description (short), its detail (`grip_capabilities {tool:'run_script'}`) and the session instructions, with a short list of when `run_script` is the right choice.
+- **`grip_measure` tool.** Reports the share of `run_script` calls matching each pattern, from per-call records the bridge now keeps (`script-calls.jsonl` in the Grip folder: time, bridge version, matched patterns, duration, whether a hint was shown) and from the existing call log (the history before the hints). `records.byVersion` makes a before and after comparison one call. Not in the default tool set: `grip_load_tools {categories:['misc']}`.
+- **Grip skill.** `skills/grip/SKILL.md` ships in `grip-install.zip`. The installer copies it to `~/.claude/skills/grip/` (or `$CLAUDE_CONFIG_DIR/skills/grip/`) when that folder exists, and never overwrites a skill it does not manage. `--no-skill` skips it. The in-place updater does not refresh the skill; re-run the installer for that.
+- **`snapshot` guidance.** The tool now states what a read costs (measured live): `lean` about 0.2 ms per layer, `standard` about 2 ms per layer, cut at about 6,000 layers; questions 3 to 10 ms.
+- **Benchmark.** `scripts/bench/live-bench.mjs --only snapshot` measures the snapshot cache against a live file.
 
 ## 0.14.0
 

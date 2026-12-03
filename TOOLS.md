@@ -1,6 +1,6 @@
 # Grip MCP Tools
 
-158 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
+159 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
 
 **Figma Plugin API coverage:** through plugin update 143 (Nov 18, 2026) and `@figma/plugin-typings` 1.143.0. <!-- figma-api-coverage: update=143 typings=1.143.0 --> The weekly API-updates check reads the marker in this line as its baseline — bump both numbers in the same commit whenever support for newly shipped Plugin API features lands.
 
@@ -68,6 +68,14 @@ Read a subtree once, keep it in the bridge's memory, and ask the saved copy many
 - Size: a fill reads up to about 7 MB (the 120 KB agent read cap does not apply, the result stays in the bridge); subtrees cut by the size cap are reported as `cutSubtrees` and are not searched below their top node, so snapshot a smaller `nodeId`. Memory: `GRIP_SNAPSHOT_MB` (default 256, estimated heap, least recently used out, 30 minutes idle drops a copy, `0` turns it off). A lean copy cannot answer questions about fields it lacks, and says so.
 - Returns `{snapshot:{nodeId, detail, nodes, ageMs, stale?, refreshed?, readMs?, cutSubtrees?}, matches, returned, rows}` (or `groups`/`stat`/`count`), plus `notes` when something limits the answer. Errors: `snapshot_unsupported` (the file's plugin predates 0.14.0: no change feed, so a copy could not be kept honest), `snapshot_too_large`, `snapshot_disabled`.
 - `grip_health.snapshotCache` shows the totals (snapshots, estimated heap, fills, hits, refills, evictions, invalidations).
+
+### `grip_measure`
+How `run_script` is being used: the share of calls matching each pattern a dedicated tool replaces. Not in the default tool set (`grip_load_tools {categories:['misc']}`).
+- Params: `since` (`'30m'`, `'24h'`, `'7d'` or an ISO time; records only), `source` (`'records'`, `'log'` or `'both'`, default both).
+- Data: `records` come from `script-calls.jsonl` in the Grip folder (one line per `run_script` call: time, bridge version, matched patterns, duration, ok, whether a hint was shown; rotates at 5 MB). `callLog` is every `run_script` in the daemon log (full code, no timestamps), mostly history from before the hints.
+- Patterns: `bulk_write`, `create_loop`, `text_edit`, `findall_callback`, `fetch_by_id`, `child_loop`, `filter_rows`, `styles_vars_read`, `selection_read`, `plugin_data_read`, `export_call`. Each with its better call. Share = matching calls / all `run_script` calls; one call can match several.
+- Returns `{records:{calls, matchedAny, matchedAnyPct, hinted, errors, p50Ms, p95Ms, patterns[], byVersion}, callLog:{calls, matchedAny, patterns[]}}`. Compare `records.byVersion` across bridge versions, or `records` against `callLog`.
+- The hints themselves: see `run_script` (a one-line extra text block on a matching result, first 3 times per pattern per session).
 
 ### `get_page_context`
 Cheap "where am I" probe (one plugin round-trip, no node tree).

@@ -44,7 +44,7 @@ test('isCompleteRelease honours the required list', () => {
 
 function scratchRoot() {
   const r = tmp('grip-root-');
-  for (const rel of ['bridge/grip-bridge.mjs', 'bridge/install.mjs', 'bridge/THIRD-PARTY-NOTICES.txt', 'figma-plugin/manifest.json', 'figma-plugin/code.js', 'figma-plugin/ui.html',
+  for (const rel of ['bridge/grip-bridge.mjs', 'bridge/install.mjs', 'bridge/THIRD-PARTY-NOTICES.txt', 'skills/grip/SKILL.md', 'figma-plugin/manifest.json', 'figma-plugin/code.js', 'figma-plugin/ui.html',
     'src/bridge/src/types.ts', 'src/bridge/package.json', 'src/plugin/package.json', 'src/plugin/code.ts', 'flavour/flavour.json']) {
     mkdirSync(join(r, dirname(rel)), { recursive: true });
     cpSync(join(ROOT, rel), join(r, rel));

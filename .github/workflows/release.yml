@@ -26,6 +26,7 @@ on:
       - 'src/**'
       - 'scripts/**'
       - 'flavour/**'
+      - 'skills/**'
       - CHANGELOG.md
       - package.json
       - .github/workflows/release.yml
@@ -187,7 +188,7 @@ jobs:
           set -euo pipefail
           S="$RUNNER_TEMP/smoke"
           HD="$(node -p "require('./flavour/flavour.json').homeDirName")"
-          rm -rf "$S"; mkdir -p "$S/extract" "$S/home"
+          rm -rf "$S"; mkdir -p "$S/extract" "$S/home/.claude"
           unzip -q dist/grip-install.zip -d "$S/extract"
           HOME="$S/home" GRIP_HOME="$S/home/$HD" GRIP_STATUS_PATH="$S/status.json" node "$S/extract/grip/bridge/install.mjs"
           test -f "$S/home/$HD/grip-bridge.mjs"
@@ -198,6 +199,8 @@ jobs:
             test -f "$S/home/$HD/figma-plugin/payload.json"
           fi
           test -f "$S/extract/grip/THIRD-PARTY-NOTICES.txt"
+          # the agent skill lands in the (scratch) Claude config folder
+          test -f "$S/home/.claude/skills/grip/SKILL.md"
           node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if(j.source!=='release'||j.version!==process.argv[2]) { console.error('bad install.json', j); process.exit(1); }" "$S/home/$HD/install.json" "$V"
           cmp "$S/home/$HD/grip-bridge.mjs" dist/grip-bridge.mjs
 

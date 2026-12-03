@@ -36,6 +36,7 @@ const args = new Set(process.argv.slice(2));
 const wantHttp = args.has('--http');
 const noRegister = args.has('--no-register');
 const printConfig = args.has('--print-config');
+const noSkill = args.has('--no-skill');
 // --mcp-name <name> | --mcp-name=<name>: present means a value is required (a missing,
 // empty or flag-looking value is an error, never silently the default), trimmed, and
 // held to MCP_NAME_RE. The trimmed value is the one used everywhere after this.
@@ -395,11 +396,38 @@ log();
   }
 }
 // <<< phase 2B
+// The Grip skill (skills/grip/SKILL.md): a short "you want X, call Y" table with measured costs for agents
+// that read Claude skills. Copied to <claude config>/skills/grip/ when that folder tree exists (an agent
+// that is not Claude Code just never sees it). An existing copy is replaced only when it carries our
+// `managed-by: grip-installer` marker, so a hand-edited skill is never overwritten. --no-skill skips it.
+function installSkill(): string {
+  if (noSkill) return 'skipped (--no-skill)';
+  const src = [join(HERE, '..', 'skills', 'grip', 'SKILL.md'), join(HERE, 'skills', 'grip', 'SKILL.md')].find((p) => existsSync(p));
+  if (!src) return 'not in this bundle';
+  const base = process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude');
+  if (!existsSync(base)) return 'no Claude config folder here';
+  const dest = join(base, 'skills', 'grip', 'SKILL.md');
+  try {
+    const next = readFileSync(src, 'utf8');
+    if (existsSync(dest)) {
+      const cur = readFileSync(dest, 'utf8');
+      if (cur === next) return 'already current';
+      if (!/managed-by:\s*grip-installer/.test(cur)) return `left ${dest} alone (it is not managed by the installer)`;
+    }
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, next);
+    return `installed ${dest}`;
+  } catch (err) {
+    return `could not install: ${(err as Error).message}`;
+  }
+}
+
 // Decided before anything is written, so a refusal leaves the disk untouched.
 const mcpName = noRegister ? null : resolveMcpName();
 installBridge();
 const pluginInstalled = installPlugin();
 registerMcp(mcpName);
+const skillResult = installSkill();
 preparePairing();
 replaceRunningDaemon();
 if (wantHttp) installPersistentDaemon();
@@ -421,6 +449,8 @@ if (pluginInstalled) {
 log(`  3. Run the plugin within ${Math.round(INSTALL_WINDOW_MS / 60000)} minutes: it pairs itself with the bridge on first contact.`);
 log('     Ask your agent to read your selection; the strip turns \x1b[32mgreen\x1b[0m.');
 log(`     Later (another Figma profile, or the window closed): node ${ENTRY} pair`);
+log();
+log(`Agent skill (a short tool guide for Claude): ${skillResult}`);
 log();
 if (INSTALL_TYPE === 'clone') {
   log('Updating later: this is a developer install. Run `git pull && npm run build && node bridge/install.mjs`');

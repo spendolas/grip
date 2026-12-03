@@ -16,6 +16,7 @@ import {
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
 import { SnapshotStore, snapshotTool, type SnapshotArgs } from './snapshot.js';
+import { scriptHint, classifyScript, recordScriptCall, measureScripts, preferParagraph, type MeasureArgs } from './script-hints.js';
 import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
@@ -301,6 +302,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         'Start with get_page_context (cheap: which file and page, how many nodes selected). ' +
         'If it reports no plugin connected, the user needs to run the Grip plugin in Figma — ' +
         'say so rather than reporting that you have no Figma access.\n\n' +
+        preferParagraph() + '\n\n' +
         'Reads cost time and context, and a node read returns every field by default. For a big frame ' +
         'start with detail:"lean" (names and structure) or "standard" on get_node/get_nodes/get_page/' +
         'get_selection, then read the nodes you need in full. A result with truncated:true was cut at ' +
@@ -325,6 +327,8 @@ export function createSession(bridge: PluginBridge): LiveSession {
     };
   });
 
+  // Per MCP session: how often each run_script hint was shown (script-hints.ts shows each a few times).
+  const scriptHintsShown: Record<string, number> = {};
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const name = req.params.name;
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
@@ -386,6 +390,20 @@ export function createSession(bridge: PluginBridge): LiveSession {
     }
     // <<< phase 2B
     const ms = Date.now() - t0;
+    // run_script steering: classify the script, append ONE hint line when a dedicated call would have done
+    // it (extra text block, content[0] untouched), and keep a per-call record for grip_measure.
+    if (name === 'run_script' && typeof (args as any).code === 'string' && Array.isArray((res as any)?.content)) {
+      try {
+        // A rejected script never ran: classify it for the record, but no hint (and none counted as shown).
+        const rejected = /run_script_rejected/.test(String((res as any).content[0]?.text ?? ''));
+        const h = rejected ? { patterns: classifyScript((args as any).code as string), text: undefined, pattern: undefined } : scriptHint((args as any).code as string, ms, scriptHintsShown);
+        if (h.text) {
+          (res as any).content.push({ type: 'text' as const, text: h.text });
+          process.stderr.write(`[grip] hint ${sid} run_script ${h.pattern}\n`);
+        }
+        recordScriptCall({ t: Date.now(), v: BRIDGE_VERSION, s: sid, p: h.patterns, ms, ok: !(res as any)?.isError, h: !!h.text, n: ((args as any).code as string).length });
+      } catch { /* a hint never breaks a call */ }
+    }
     const isErr = (res as any)?.isError;
     const text = (res as any)?.content?.[0]?.text ?? '';
     const size = typeof text === 'string' ? text.length : 0;
@@ -589,6 +607,9 @@ export function createSession(bridge: PluginBridge): LiveSession {
         listing = bridge.fileListing(session, otherSessions(session));
       }
       return okResult(listing);
+    }
+    if (name === 'grip_measure') {
+      try { return okResult(await measureScripts(parsed.data as MeasureArgs)); } catch (err) { return errorResult((err as Error).message); }
     }
     if (name === 'snapshot') {
       try {

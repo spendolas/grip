@@ -13,6 +13,7 @@ test('release.yml triggers on flavour/** and not the generated figma-plugin/**',
   const paths = yml.slice(yml.indexOf('paths:'), yml.indexOf('workflow_dispatch:'));
   assert.ok(paths.includes("'flavour/**'"), 'paths must list flavour/**');
   assert.ok(!paths.includes('figma-plugin/**'), 'paths must not list figma-plugin/**');
+  assert.ok(paths.includes("'skills/**'"), 'a skill edit ships in the install zip, so it triggers a release check');
 });
 
 test('release.yml smoke test does not hard-code the home directory', () => {

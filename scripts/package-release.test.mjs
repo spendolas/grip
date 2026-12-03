@@ -185,6 +185,7 @@ test('grip-install.zip has the install layout, contents and modes', () => {
     'grip/figma-plugin/code.js',
     'grip/figma-plugin/manifest.json',
     'grip/figma-plugin/ui.html',
+    'grip/skills/grip/SKILL.md',
   ]);
   const want = {
     'grip/THIRD-PARTY-NOTICES.txt': 'bridge/THIRD-PARTY-NOTICES.txt',
@@ -193,6 +194,7 @@ test('grip-install.zip has the install layout, contents and modes', () => {
     'grip/figma-plugin/code.js': 'figma-plugin/code.js',
     'grip/figma-plugin/manifest.json': 'figma-plugin/manifest.json',
     'grip/figma-plugin/ui.html': 'figma-plugin/ui.html',
+    'grip/skills/grip/SKILL.md': 'skills/grip/SKILL.md',
   };
   for (const [name, src] of Object.entries(want)) assert.ok(zip[name].data.equals(readFileSync(join(ROOT, src))), name);
   assert.equal(zip['grip/bridge/install.mjs'].mode, 0o755);
@@ -226,7 +228,7 @@ test('an extracted zip is what the installer expects (release layout)', () => {
   const zip = readZip(readFileSync(join(out, 'grip-install.zip')));
   const names = Object.keys(zip);
   assert.ok(names.includes('grip/figma-plugin/manifest.json'));
-  assert.ok(names.every((n) => n.startsWith('grip/bridge/') || n.startsWith('grip/figma-plugin/') || n === 'grip/THIRD-PARTY-NOTICES.txt'));
+  assert.ok(names.every((n) => n.startsWith('grip/bridge/') || n.startsWith('grip/figma-plugin/') || n.startsWith('grip/skills/') || n === 'grip/THIRD-PARTY-NOTICES.txt'));
 });
 
 test('asset names agree with the updater (src/bridge/dist/update.js)', async (t) => {
@@ -259,7 +261,7 @@ test('asset names agree with the updater (src/bridge/dist/update.js)', async (t)
 
 function scratchRoot() {
   const r = tmp('grip-root-');
-  for (const rel of ['bridge/grip-bridge.mjs', 'bridge/install.mjs', 'bridge/THIRD-PARTY-NOTICES.txt', 'figma-plugin/manifest.json', 'figma-plugin/code.js', 'figma-plugin/ui.html',
+  for (const rel of ['bridge/grip-bridge.mjs', 'bridge/install.mjs', 'bridge/THIRD-PARTY-NOTICES.txt', 'figma-plugin/manifest.json', 'figma-plugin/code.js', 'figma-plugin/ui.html', 'skills/grip/SKILL.md',
     'src/bridge/src/types.ts', 'src/bridge/package.json', 'src/plugin/package.json', 'src/plugin/code.ts', 'flavour/flavour.json']) {
     mkdirSync(join(r, dirname(rel)), { recursive: true });
     cpSync(join(ROOT, rel), join(r, rel));
