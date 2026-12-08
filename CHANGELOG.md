@@ -2,6 +2,10 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.15.3
+
+**The Grip skill tells agents to link every Figma layer they mention.** A new short section says to give a clickable `https://www.figma.com/design/<fileKey>/...?node-id=12-34` link instead of a bare node id, how the id converts (colon to hyphen), and where to get the file key. Skill text only; no code change.
+
 ## 0.15.2
 
 **`get_audit` is now in the default tool list.** The Grip skill tells agents to use `get_audit` for audits, but it lived in the `read` category, which the default `core` scope leaves out, so agents found no such tool and quietly fell back to `snapshot`. The skill and the tool list now agree. Core description budget raised 8100 to 8200 bytes for it. Nothing else changes.
