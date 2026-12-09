@@ -94,7 +94,7 @@ try {
     Write-Output 'runtime: that download failed or did not match its checksum'
   }
   if (-not $got) { Remove-Item -Recurse -Force $Tmp; Fail "could not download Node.js $Ver" }
-  & tar.exe -xf (Join-Path $Tmp $Archive) -C $Tmp $Member
+  & (Join-Path $env:SystemRoot 'System32\\tar.exe') -xf (Join-Path $Tmp $Archive) -C $Tmp $Member
   if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $Tmp; Fail 'could not unpack the archive' }
   $bin = Join-Path $Tmp ($Member -replace '/', '\\')
   if ((Get-Item $bin).Length -ne $BinBytes) { Remove-Item -Recurse -Force $Tmp; Fail 'the binary has the wrong size' }

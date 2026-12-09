@@ -161,6 +161,12 @@ function recoverSwap(home: string): void {
   else if (existsSync(old)) { try { rmSync(old, { recursive: true, force: true }); } catch { /* next time */ } }
 }
 
+// The system tar. On Windows that is the bsdtar in System32: a GNU tar earlier on PATH (Git for Windows)
+// reads "C:\\x" as a remote host and fails.
+function tarBin(): string {
+  return process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+}
+
 // Fetch, verify and install the pinned runtime. Resolves 'current' (nothing to do), 'installed', or
 // 'unsupported' (no pin for this platform). Throws RuntimeError and leaves any existing runtime untouched.
 export async function ensureRuntime(o: EnsureOptions = {}): Promise<'current' | 'installed' | 'unsupported'> {
@@ -195,7 +201,7 @@ export async function ensureRuntime(o: EnsureOptions = {}): Promise<'current' | 
 
     // extract only the one member, then check it
     log('verifying');
-    const ex = spawnSync('tar', ['-xf', archive, '-C', tmp, pin.member], { stdio: 'ignore', timeout: 120_000 });
+    const ex = spawnSync(tarBin(), ['-xf', archive, '-C', tmp, pin.member], { stdio: 'ignore', timeout: 120_000 });
     const extracted = join(tmp, ...pin.member.split('/'));
     if (ex.status !== 0 || !existsSync(extracted)) throw new RuntimeError('could not unpack the Node.js archive', 'extract');
     const st = statSync(extracted);

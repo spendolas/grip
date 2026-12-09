@@ -25,7 +25,7 @@ const probe = async () => { const r = await fetch('http://127.0.0.1:27778/mcp', 
 try {
   // 1. package, unpack like a user would
   ok(run('node', [join(root, 'scripts', 'package-release.mjs'), '--out', out]), 'package');
-  ok(run('tar.exe', ['-xf', join(out, 'grip-install.zip'), '-C', dl]), 'unzip');
+  ok(run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', join(out, 'grip-install.zip'), '-C', dl]), 'unzip');
   const pkg = join(dl, 'grip');
   for (const f of ['bootstrap-runtime.ps1', 'bridge/install.mjs', 'bridge/grip-bridge.mjs']) assert.ok(existsSync(join(pkg, f)), f);
 
