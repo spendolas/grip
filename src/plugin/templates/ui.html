@@ -24,9 +24,9 @@
       #state.actionable { cursor: pointer; }
       #state.actionable:hover { filter: brightness(1.08); }
       /* Grey but NOT clickable: the first seconds after the plugin (re)starts, or after the bridge
-         dropped, while it is still trying to connect (an update restarts both). Reads as "working",
-         never as a failure; only a grey that outlasts the grace period offers the setup click. */
-      #state.connecting { cursor: progress; animation: grip-pulse 900ms ease-in-out infinite; }
+         dropped, while it is still trying to connect (an update restarts both). Looks exactly like
+         plain grey, no label, no animation; only a grey that outlasts the grace period offers the setup click. */
+      #state.connecting { cursor: default; }
       #state.connected { background: var(--c-connected); }
       #state.warning { background: var(--c-warning); }
       #state.error { background: var(--c-error); }
@@ -307,7 +307,7 @@
         if (pairIssue === 'needs') return 'Not paired. Run "node __HOME_LABEL__/grip-bridge.mjs pair", then click here';
         if (pairIssue === 'lost') return 'Pairing lost. Click to pair again';
         if (pairIssue === 'unverified') return 'This bridge could not prove who it is. Click to forget the pairing';
-        if (isConnecting()) return 'Connecting…';
+        if (isConnecting()) return '';
         if (needsSetup) return 'Bridge not running. Click for setup';
         if (current !== 'connected') return '';
         if (foreignAlert) {   // phase 2B: the warning first, then whatever the strip would have said about an update
@@ -616,7 +616,7 @@
         }
       });
 
-      // (It reads "Connecting…" and is not clickable until the first connect or the grace period ends.)
+      // (Plain grey and not clickable until the first connect or the grace period ends.)
       // Starting state: disconnected, grey, with the setup tooltip.
       startConnecting();
       render();
