@@ -10,7 +10,7 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 - The install removes what it downloaded (the extracted package, `grip-install.zip` and the checksum files, and their temp folder when left empty), only when the folder is exactly the release layout and sits in the temp folder; `--keep-download` keeps it. A "Footprint" section lists what is kept (bridge, plugin files, skill, service) and what was removed.
 - The Grip skill is installed whenever Claude is installed here (before: only when `~/.claude` already existed); a hand-edited skill is still never overwritten and updates still refresh it.
 - Plugin strip: after an update, a restart or a dropped bridge it shows a pulsing grey "Connecting…" for up to 8 seconds that is not clickable. Only a grey that outlasts it offers "Bridge not running. Click for setup".
-- Install page and README describe the manifest import and the pairing step.
+- Install page and README describe the manifest import and the pairing step, and now say that Figma in the browser cannot run development plugins (Figma Desktop on macOS or Windows is required).
 
 ## 0.15.4
 

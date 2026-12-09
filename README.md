@@ -27,7 +27,7 @@ One bridge serves many agents and many Figma windows at once.
 ## Prerequisites
 
 - **Node.js 18 or newer** (`node --version`). The bridge is one self-contained file, no npm and no dependencies.
-- **Figma**: Figma Desktop (macOS and Windows) or Figma in the browser (Linux; plugin development import works there too).
+- **Figma**: Figma Desktop (macOS and Windows). Importing a plugin from a manifest is a desktop-only feature: Figma in the browser cannot run development plugins, and Figma has no Linux desktop app, so Linux is not supported.
 - An MCP agent that can run shell commands, such as the Claude desktop app, Claude Code, Cursor or Codex.
 - Nothing else. No git, no build tools.
 
@@ -63,7 +63,7 @@ Before you begin, read these rules. They apply to every step below.
    node --version
    ```
 
-   It must print `v18` or higher. If `node` is missing or older than 18, STOP. Tell the user to install the current LTS from https://nodejs.org and come back. Also ask them to confirm they have Figma (Desktop, or Figma in a browser). Do not proceed until both are in place.
+   It must print `v18` or higher. If `node` is missing or older than 18, STOP. Tell the user to install the current LTS from https://nodejs.org and come back. Also ask them to confirm they have Figma (Figma Desktop; the browser version cannot run development plugins). Do not proceed until both are in place.
 
 2. **Check for an existing install.** Look for `~/.grip/grip-bridge.mjs` (Windows: `$env:USERPROFILE\.grip\grip-bridge.mjs`):
 
