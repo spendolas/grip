@@ -346,8 +346,8 @@ function daemonWindows() {
   }
 }
 
-// Linux: a systemd --user service. (Figma has no Linux desktop app; this is
-// for people running Figma in the browser.)
+// Linux: a systemd --user service. (Figma has no Linux desktop app and its browser version cannot
+// run development plugins, so this is kept for completeness only.)
 function daemonLinux() {
   const unitDir = join(HOME, '.config', 'systemd', 'user');
   mkdirSync(unitDir, { recursive: true });
