@@ -5,7 +5,7 @@
   "description": "Figma plugin + local bridge exposing full canvas read/write to MCP agents",
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "//": "Nothing generated is committed. `npm run build` is the LOCAL build: it writes bridge/grip-bridge.mjs, bridge/install.mjs, bridge/THIRD-PARTY-NOTICES.txt, figma-plugin/code.js and figma-plugin/{ui.html,manifest.json} (rendered from src/plugin/templates; all gitignored). CI runs the same build to make the release assets. `npm test` builds first, so a clean checkout + `npm run setup` + `npm test` is enough.",

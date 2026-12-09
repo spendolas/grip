@@ -272,6 +272,14 @@ assert.strictEqual(U.releaseNotes('short'), 'short');
   assert.deepStrictEqual(U.updateSignal(st(), [pl('0.8.0')]), { signal: true });
   assert.deepStrictEqual(U.updateSignal(st(), [pl('0.9.0')]), { signal: true }, 'a newer plugin is fine');
   assert.strictEqual(U.updateSignal(st(), [pl('0.8.0'), pl('1.2.0', 'G')]).signal, true, 'every plugin new enough');
+  // Node: a release that needs a newer Node than this one is not offered, and the reason says what to do
+  assert.strictEqual(U.nodeTooOld(22, 24), null); assert.strictEqual(U.nodeTooOld(22, 22), null);
+  assert.strictEqual(U.nodeTooOld(undefined, 18), null, 'no claim: no block');
+  assert.match(U.nodeTooOld(22, 20), /needs Node\.js 22 or newer.*runs Node 20.*run the installer again/);
+  assert.strictEqual(U.nodeMajor('24.1.0'), 24);
+  { const r = U.updateSignal(st({ minNode: 999 }), [pl('0.8.0')]);
+    assert.strictEqual(r.signal, false); assert.match(r.blockedReason, /not offered: Grip needs Node\.js 999/); }
+  assert.strictEqual(U.updateSignal(st({ minNode: 18 }), [pl('0.8.0')]).signal, true);
   // plugin too old: the exact message the owner specified
   const old = U.updateSignal(st(), [pl('0.6.0', 'Fidelity')]);
   assert.strictEqual(old.signal, false);

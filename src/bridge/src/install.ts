@@ -25,7 +25,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectInstallSource, gripHome, stopRunningDaemon, writeInstallRecord } from './update.js';
 import { INSTALL_WINDOW_MS, PairingStore, prepareInstall, waitForPairing } from './pairing.js';
-import { BRIDGE_VERSION } from './types.js';
+import { BRIDGE_VERSION, MIN_NODE_MAJOR } from './types.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
 import { installSkillText } from './skill.js';
@@ -99,6 +99,13 @@ function die(msg: string): never {
 }
 
 // ---------------------------------------------------------------------------
+
+// The bridge is built for MIN_NODE_MAJOR and the installer registers THIS node with the agent, so an
+// older one would install something that cannot start. Say so before anything is written.
+if (parseInt(process.versions.node, 10) < MIN_NODE_MAJOR) {
+  die(`Grip needs Node.js ${MIN_NODE_MAJOR} or newer, but this is Node ${process.versions.node}.\n` +
+      `       Install the current Node.js LTS from https://nodejs.org, then run this installer again with it.`);
+}
 
 function installBridge() {
   step(1, `Installing bridge → ${ENTRY}`);

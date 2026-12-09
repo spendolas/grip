@@ -28,7 +28,7 @@
 //                                                       also shipped inside the zip. The updater does not fetch it.
 //   compat.json                                         { "version": <BRIDGE_VERSION>, "minPlugin": <MIN_PLUGIN_VERSION>,
 //                                                         "flavour": <flavour slug>, "protocol": <PROTOCOL_VERSION>,
-//                                                         "minPluginProtocol": <MIN_PLUGIN_PROTOCOL> }
+//                                                         "minPluginProtocol": <MIN_PLUGIN_PROTOCOL>, "minNode": <MIN_NODE_MAJOR> }
 //                                                       generated from src/bridge/src/types.ts and flavour/flavour.json
 //                                                       (single sources of truth): the oldest Figma plugin this bridge
 //                                                       release works with, and the flavour it is for (a signed claim:
@@ -70,6 +70,16 @@ export function readBridgeVersion(root) {
     /export const BRIDGE_VERSION = '([^']+)'/,
     'BRIDGE_VERSION in src/bridge/src/types.ts',
   );
+}
+
+export function readMinNodeMajor(root) {
+  const n = Number(matchOrThrow(
+    readFileSync(join(root, 'src', 'bridge', 'src', 'types.ts'), 'utf8'),
+    /export const MIN_NODE_MAJOR = (\d+);/,
+    'MIN_NODE_MAJOR in src/bridge/src/types.ts',
+  ));
+  if (!Number.isSafeInteger(n) || n < 18) throw new PackageError(`MIN_NODE_MAJOR ${n} is not a plausible Node major`);
+  return n;
 }
 
 export function readMinPluginVersion(root) {
@@ -156,7 +166,7 @@ export function buildCompat(root, version) {
   const flavour = readFlavourSlug(root);
   const { protocol, minPluginProtocol } = readProtocolConstants(root);
   checkProtocolPair(root, { protocol, minPluginProtocol });
-  return Buffer.from(JSON.stringify({ version, minPlugin, flavour, protocol, minPluginProtocol }, null, 2) + '\n');
+  return Buffer.from(JSON.stringify({ version, minPlugin, flavour, protocol, minPluginProtocol, minNode: readMinNodeMajor(root) }, null, 2) + '\n');
 }
 
 // The four places a release version lives. All must agree, or the release is wrong.

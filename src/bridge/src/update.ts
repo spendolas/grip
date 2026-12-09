@@ -581,6 +581,8 @@ export function updateSignal(state: UpdateState | null | undefined, plugins: Plu
   if (!state.minPlugin) {
     return { signal: false, blockedReason: `Grip ${state.latest} has no verified compatibility info (compat.json)${state.compatError ? ': ' + state.compatError : ''}, so it is not offered` };
   }
+  const old = nodeTooOld(state.minNode);
+  if (old) return { signal: false, blockedReason: `Grip ${state.latest} is not offered: ${old}` };
   const v = checkPluginCompat(state.minPlugin, state.latest, plugins, state.minPluginProtocol);
   return v.kind === 'ok' ? { signal: true, ...(v.stale ? { staleWindows: v.stale } : {}) } : { signal: false, blockedReason: v.reason };
 }
@@ -883,7 +885,7 @@ export const UNCLAIMED_FLAVOUR = 'grip';
 // flavour_mismatch (a trust failure, see isTrustFailure), and a compat.json without
 // the field claims the public flavour, never this build's. A missing
 // minPluginProtocol gives null (the plugin version rule decides).
-export async function fetchCompat(rel: Release, sums: Map<string, string>): Promise<{ minPlugin: string; minPluginProtocol: number | null }> {
+export async function fetchCompat(rel: Release, sums: Map<string, string>): Promise<{ minPlugin: string; minPluginProtocol: number | null; minNode?: number }> {
   const fail = (why: string): never => {
     throw new UpdateError(`release ${rel.version} has no verifiable compatibility info (${ASSET_COMPAT}): ${why}`, 'compat_unverified');
   };
@@ -915,7 +917,20 @@ export async function fetchCompat(rel: Release, sums: Map<string, string>): Prom
     if (!Number.isSafeInteger(j.minPluginProtocol) || j.minPluginProtocol < 0) return fail('minPluginProtocol is not a whole number');
     minPluginProtocol = j.minPluginProtocol;
   }
-  return { minPlugin: j.minPlugin, minPluginProtocol };
+  // minNode: the oldest Node major the release runs on. Absent (releases before 0.15.5) = no claim.
+  let minNode: number | undefined;
+  if (j.minNode !== undefined) {
+    if (!Number.isSafeInteger(j.minNode) || j.minNode < 1 || j.minNode > 1000) return fail('minNode is not a whole number');
+    minNode = j.minNode;
+  }
+  return { minPlugin: j.minPlugin, minPluginProtocol, ...(minNode !== undefined ? { minNode } : {}) };
+}
+
+export function nodeMajor(version: string = process.versions.node): number { return parseInt(version.split('.')[0], 10) || 0; }
+// Why this Node cannot run a release (null = it can). The updater cannot upgrade Node itself, so it says so.
+export function nodeTooOld(minNode: number | null | undefined, major: number = nodeMajor()): string | null {
+  if (!minNode || major >= minNode) return null;
+  return `Grip needs Node.js ${minNode} or newer but this bridge runs Node ${major}. Install the current Node.js LTS from https://nodejs.org, then run the installer again with the new Node (a plain update cannot change Node)`;
 }
 
 // SHA256SUMS.txt, trusted only after its signature verified: not one line of it
@@ -956,6 +971,8 @@ export interface UpdateState {
   // The oldest plugin protocol it works with (compat.json minPluginProtocol); null =
   // not named, the minPlugin version rule decides.
   minPluginProtocol?: number | null;
+  // The oldest Node.js major the latest release runs on (compat.json minNode); null/absent = no claim.
+  minNode?: number | null;
   compatError?: string | null;
   // Set when the latest release fails a trust check (isTrustFailure): its
   // SHA256SUMS.txt.sig is missing or does not verify against the pinned release key,
@@ -981,6 +998,7 @@ function setState(next: UpdateState) {
   const changed = !state || state.available !== next.available || state.latest !== next.latest
     || (state.minPlugin ?? null) !== (next.minPlugin ?? null)
     || (state.minPluginProtocol ?? null) !== (next.minPluginProtocol ?? null)
+    || (state.minNode ?? null) !== (next.minNode ?? null)
     || (state.signatureError ?? null) !== (next.signatureError ?? null);
   state = next;
   if (changed) {
@@ -1004,6 +1022,7 @@ function writeCache(s: UpdateState) {
       current: s.current, latest: s.latest, available: s.available, checkedAt: s.checkedAt,
       headline: s.headline ?? null, notes: s.notes ?? null, minPlugin: s.minPlugin ?? null,
       minPluginProtocol: s.minPlugin ? (s.minPluginProtocol ?? null) : null,
+      minNode: s.minPlugin ? (s.minNode ?? null) : null,
       // minPlugin is only ever set after a verified signature; an older bridge's cache lacks this flag and is not believed
       signed: !!s.minPlugin,
       // the notice throttle lives in the same file: carry it over
@@ -1026,6 +1045,7 @@ export function readCache(): UpdateState | null {
     notes: typeof j.notes === 'string' ? j.notes : null,
     minPlugin: isSemver(j.minPlugin) && j.signed === true ? j.minPlugin : null,
     minPluginProtocol: isSemver(j.minPlugin) && j.signed === true && Number.isSafeInteger(j.minPluginProtocol) && j.minPluginProtocol >= 0 ? j.minPluginProtocol : null,
+    minNode: isSemver(j.minPlugin) && j.signed === true && Number.isSafeInteger(j.minNode) && j.minNode >= 1 ? j.minNode : null,
   };
 }
 
@@ -1060,11 +1080,12 @@ async function stateFromRelease(r: Release): Promise<UpdateState> {
   const available = compareSemver(r.version, BRIDGE_VERSION) > 0;
   let minPlugin: string | null = null;
   let minPluginProtocol: number | null = null;
+  let minNode: number | null = null;
   let compatError: string | null = null;
   let signatureError: string | null = null;
   let trustCode: string | null = null;
   if (available) {
-    try { ({ minPlugin, minPluginProtocol } = await fetchCompat(r, await fetchSums(r))); }
+    try { const c = await fetchCompat(r, await fetchSums(r)); minPlugin = c.minPlugin; minPluginProtocol = c.minPluginProtocol; minNode = c.minNode ?? null; }
     catch (err) {
       const msg = (err as Error).message;
       if (err instanceof UpdateError && isTrustFailure(err.code)) { signatureError = msg; trustCode = err.code!; } else compatError = msg;
@@ -1080,6 +1101,7 @@ async function stateFromRelease(r: Release): Promise<UpdateState> {
     notes: r.notes || null,
     minPlugin,
     minPluginProtocol,
+    minNode,
     compatError,
     signatureError,
     trustCode,
@@ -1109,6 +1131,7 @@ export async function checkForUpdate(api: string = releasesApi()): Promise<Updat
       notes: state?.notes ?? null,
       minPlugin: state?.minPlugin ?? null,
       minPluginProtocol: state?.minPluginProtocol ?? null,
+      minNode: state?.minNode ?? null,
       compatError: state?.compatError ?? null,
       signatureError: state?.signatureError ?? null,
       trustCode: state?.trustCode ?? null,
@@ -1309,8 +1332,9 @@ export async function installUpdate(o: InstallOptions): Promise<InstallResult> {
     // Its flavour claim is a trust check like the signature: never overridden.
     let minPlugin: string | null = null;
     let minPluginProtocol: number | null = null;
+    let minNode: number | null = null;
     let compatError: string | null = null;
-    try { ({ minPlugin, minPluginProtocol } = await fetchCompat(rel, sums)); }
+    try { const c = await fetchCompat(rel, sums); minPlugin = c.minPlugin; minPluginProtocol = c.minPluginProtocol; minNode = c.minNode ?? null; }
     catch (err) {
       if (err instanceof UpdateError && isTrustFailure(err.code)) return refuseTrust(err);
       compatError = (err as Error).message;
@@ -1318,12 +1342,16 @@ export async function installUpdate(o: InstallOptions): Promise<InstallResult> {
     // Keep the shared state (and with it the strip / notices) honest.
     setState({
       current: BRIDGE_VERSION, latest: rel.version, available, checkedAt: new Date().toISOString(),
-      headline: rel.headline || null, notes: rel.notes || null, minPlugin, minPluginProtocol, compatError, signatureError: null,
+      headline: rel.headline || null, notes: rel.notes || null, minPlugin, minPluginProtocol, minNode, compatError, signatureError: null,
     });
 
     if (o.version !== rel.version) {
       return { status: 'version_changed', from: BRIDGE_VERSION, to: rel.version, headline: rel.headline || null, notes: rel.notes || null };
     }
+
+    // The running Node must be able to start the new bridge. No flag overrides this: the new file would not run.
+    const nodeProblem = nodeTooOld(minNode);
+    if (nodeProblem) throw new UpdateError(`${nodeProblem}. Nothing was changed.`, 'node_too_old');
 
     let compatWarning: string | undefined;
     let staleWindows: string[] | undefined;

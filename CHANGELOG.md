@@ -10,6 +10,7 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 - The install removes what it downloaded (the extracted package, `grip-install.zip` and the checksum files, and their temp folder when left empty), only when the folder is exactly the release layout and sits in the temp folder; `--keep-download` keeps it. A "Footprint" section lists what is kept (bridge, plugin files, skill, service) and what was removed.
 - The Grip skill is installed whenever Claude is installed here (before: only when `~/.claude` already existed); a hand-edited skill is still never overwritten and updates still refresh it.
 - Plugin strip: after an update, a restart or a dropped bridge its grey bar is not clickable for up to 8 seconds (no new label or animation). Only a grey that outlasts it offers "Bridge not running. Click for setup".
+- **Node.js 22 is the new minimum** (was 18, which has been end of life since April 2025 and was never tested; CI now runs on 22 and 24, the release is built on 24). The installer refuses an older Node with a clear message. The minimum travels in the signed `compat.json` (`minNode`), so the updater does not offer or install a release the running Node cannot start (it says to install the current Node LTS and re-run the installer: a plain update cannot change Node); no flag overrides that.
 - Install page and README describe the manifest import and the pairing step, and now say that Figma in the browser cannot run development plugins (Figma Desktop on macOS or Windows is required).
 
 ## 0.15.4

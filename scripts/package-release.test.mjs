@@ -108,7 +108,7 @@ test('compat.json is generated from types.ts, and listed in SHA256SUMS.txt', () 
   const out = tmp('grip-pkg-');
   const r = packageRelease({ root: ROOT, out });
   const compat = JSON.parse(readFileSync(join(out, 'compat.json'), 'utf8'));
-  assert.deepEqual(Object.keys(compat), ['version', 'minPlugin', 'flavour', 'protocol', 'minPluginProtocol']);
+  assert.deepEqual(Object.keys(compat), ['version', 'minPlugin', 'flavour', 'protocol', 'minPluginProtocol', 'minNode']);
   assert.equal(compat.version, r.version);
   assert.equal(compat.minPlugin, readMinPluginVersion(ROOT));
   assert.equal(compat.flavour, JSON.parse(readFileSync(join(ROOT, 'flavour', 'flavour.json'), 'utf8')).slug);
@@ -131,11 +131,11 @@ test('compat.json: refuses a missing or nonsensical MIN_PLUGIN_VERSION', () => {
   assert.throws(() => packageRelease({ root: r, out: tmp('grip-pkg-') }), /newer than this release/);
   writeFileSync(t, orig.replace(/MIN_PLUGIN_VERSION = '[^']+'/, "MIN_PLUGIN_VERSION = 'soon'"));
   assert.throws(() => packageRelease({ root: r, out: tmp('grip-pkg-') }), /not major\.minor\.patch/);
-  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: readMinPluginVersion(ROOT), flavour: 'grip', protocol: 1, minPluginProtocol: 1 });
+  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: readMinPluginVersion(ROOT), flavour: 'grip', protocol: 1, minPluginProtocol: 1, minNode: 22 });
 });
 
 test('compat.json: the flavour claim and the protocol integers are derived, and required', () => {
-  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: '0.6.0', flavour: 'grip', protocol: 1, minPluginProtocol: 1 });
+  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: '0.6.0', flavour: 'grip', protocol: 1, minPluginProtocol: 1, minNode: 22 });
   const r = scratchRoot();
   const t = join(r, 'src', 'bridge', 'src', 'types.ts');
   const orig = readFileSync(t, 'utf8');

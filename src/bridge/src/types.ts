@@ -20,6 +20,12 @@ export const BRIDGE_VERSION = '0.15.5';
 // so a bump that must reach those users has to raise MIN_PLUGIN_PROTOCOL too.
 export const MIN_PLUGIN_VERSION = '0.6.0';
 
+// The oldest Node.js MAJOR version this bridge runs on (the oldest still-supported LTS when it was
+// set; the bundle is built for it). It travels in compat.json (`minNode`), so the updater never
+// installs a release the running Node cannot start, and says to upgrade Node first instead.
+// Raising it is a normal release: bump it here, the packager copies it into compat.json.
+export const MIN_NODE_MAJOR = 22;
+
 // The wire protocol, as one integer that only goes up when the bridge <-> plugin
 // contract changes in a way the other side must know about (versions alone cannot
 // say that: a flavour's builds can carry any version number). The bridge sends
