@@ -50,10 +50,9 @@ jobs:
         if: runner.os != 'Windows'
         run: npm test
 
-      # Windows runs the whole suite too. Non-blocking until the first run shows what needs fixing.
-      - name: Full test suite (Windows, informational)
+      # Windows runs the whole suite too.
+      - name: Full test suite (Windows)
         if: runner.os == 'Windows'
-        continue-on-error: true
         run: npm test
 
   # The real thing on a real Windows machine: the release zip, bootstrap-runtime.ps1 (download, hash, Authenticode),
