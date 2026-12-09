@@ -130,8 +130,14 @@ const CONNECTED_TITLE = 'Connected';
 
   // disconnected: grey, setup tooltip, clickable
   assert.ok(!h.has('connected') && !purple(h), 'starts grey');
+  // the first seconds are "connecting": grey, pulsing, NOT clickable (a plugin that just updated starts here)
+  assert.strictEqual(h.title(), 'Connecting…');
+  assert.ok(h.has('connecting') && !h.has('actionable'), 'no setup click while it is still connecting');
+  h.click();
+  assert.ok(!h.posted.some((m) => m.pluginMessage.kind === 'openSetup'), 'a click while connecting does nothing');
+  h.advance(8100);
   assert.strictEqual(h.title(), 'Bridge not running. Click for setup');
-  assert.ok(h.has('actionable'));
+  assert.ok(h.has('actionable') && !h.has('connecting'), 'only a grey that outlasts the grace period points at setup');
   h.click();
   assert.deepStrictEqual(h.posted.at(-1), { pluginMessage: { kind: 'openSetup' } }, 'a grey click still opens the setup pointer');
 
@@ -303,8 +309,7 @@ const CONNECTED_TITLE = 'Connected';
   assert.ok(h.has('update'));
   ws.drop(1006);
   assert.ok(!purple(h) && !h.has('connected'), 'a disconnected strip stays grey');
-  assert.ok(h.has('actionable'));
-  assert.strictEqual(h.title(), 'Bridge not running. Click for setup');
+  assert.ok(h.has('connecting') && !h.has('actionable') && h.title() === 'Connecting…', 'just dropped: connecting, not clickable');
   h.advance(2000);
   const ws2 = h.ws();
   ws2.openWelcomed();
@@ -747,6 +752,7 @@ const CONNECTED_TITLE = 'Connected';
   assert.strictEqual(h2.title(), 'abc');
   // a dropped connection forgets it (the next bridge connection re-announces)
   w2.drop();
+  h2.advance(8100);
   assert.strictEqual(h2.title(), 'Bridge not running. Click for setup');
   // the pulse frame: the green strip breathes red for about 3.6 s, then is back; nothing else changes
   {

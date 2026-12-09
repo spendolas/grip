@@ -178,13 +178,23 @@ Before you begin, read these rules. They apply to every step below.
 
    The installer prints what it did. It ends with `Done. Grip <version> installed.` If it prints an error, stop and report it. If Claude Code's permission check blocks the installer, show the user the exact command from the block above and ask them to run it in a terminal and reply when it is done.
 
-7. **Tell the user to import the plugin in Figma. This step is theirs.** You cannot click in Figma. Say, with the right path for their system:
+7. **Walk the user through adding the plugin to Figma, then pair it. The Figma part is theirs.** You cannot click in Figma. The installer has already selected `manifest.json` in a file-manager window and copied its path to the clipboard (unless the user is on a machine without a desktop). Say, with the right path for their system:
 
-   "In Figma, open **Plugins → Development → Import plugin from manifest…** and choose `~/.grip/figma-plugin/manifest.json` (Windows: `%USERPROFILE%\.grip\figma-plugin\manifest.json`). Import that copy, not a download folder, so later updates can refresh the plugin in place. Then run the plugin from **Plugins → Development → Grip** in any file. Reply when that is done."
+   "In Figma Desktop, open any design file, then **Plugins → Development → Import plugin from manifest…** and choose `~/.grip/figma-plugin/manifest.json` (Windows: `%USERPROFILE%\.grip\figma-plugin\manifest.json`; I copied the path, so you can paste it into the file dialog with ⌘⇧G on a Mac or Ctrl+L on Windows). Import that copy, not a download folder, so later updates can refresh the plugin in place. Then run **Plugins → Development → Grip**. A thin grey strip appears; that is fine. Reply when it is on screen."
 
-   Wait for them to confirm.
+   Wait for them to confirm. **Do not open the pairing window before they have.** The installer does not open one; it opens only when you run this, so it cannot run out while the user is still importing:
 
-8. **Clean up the download folder.** Replace `<download folder step 4 printed>` with the folder step 4 printed. Delete it as its own command.
+   ```bash
+   node "$HOME/.grip/grip-bridge.mjs" pair --wait
+   ```
+
+   ```powershell
+   node "$env:USERPROFILE\.grip\grip-bridge.mjs" pair --wait
+   ```
+
+   It opens a five minute window, waits until the plugin has paired, and prints `Paired.` If it prints that nothing paired, check the plugin is still open and the bridge is running (on-demand installs: the bridge starts with the first agent call, so `node ~/.grip/grip-bridge.mjs --daemon &` first), then run it again. Tell the user to click the plugin strip if it has not turned green about ten seconds after pairing.
+
+8. **Check that the download is gone.** The installer removes the extracted package, the archive and the checksum list itself and prints a Footprint section saying what it kept (the bridge, the plugin files and the Grip skill) and what it removed. If it says it left something in place, or the download folder step 4 printed still exists, delete it as its own command (replace `<download folder step 4 printed>`), and also the folder of any failed attempt. Pass `--keep-download` to the installer to keep the files instead.
 
    ```bash
    # macOS / Linux
@@ -197,8 +207,6 @@ Before you begin, read these rules. They apply to every step below.
    $dl = "<download folder step 4 printed>"
    Remove-Item -LiteralPath $dl -Recurse -Force
    ```
-
-   Also delete the folder of any failed attempt.
 
 9. **Restart the agent and verify.** Tell the user to restart their agent (for example quit and reopen the Claude desktop app, or start a new Claude Code, Cursor or Codex session) so it picks up the new Grip server. In the new session, with the plugin running in a Figma file, run `grip_health` (the bridge is up and shows the connected plugin) and then `get_page_context` (it names the open file and page). If `get_page_context` reports no plugin connected, ask the user to run the Grip plugin in Figma (step 7) and try again. The plugin's small status strip turns green when it is connected. If the install was run in a session that already had Grip registered, say plainly that the verification happens after the restart, and ask the user to come back and say "check Grip".
 
@@ -222,9 +230,9 @@ CHANGELOG.md      what changed in each release (also the release notes)
 
 ## Pairing
 
-A fresh install makes pairing required and opens a 5 minute window: open the Grip plugin in Figma right after installing and it pairs with the bridge. They share a secret, stored in the plugin's own storage and in `~/.grip/pairing.json` (owner-only). After that the bridge only accepts a plugin that proves it has the secret, and the plugin only talks to a bridge that proves it too, so a web page or another program on the machine cannot pose as either. Nothing else to do on the normal path. (An install that predates pairing keeps the old behaviour, where the first updated plugin that connects pairs itself, until you run `pair --require`.)
+A fresh install makes pairing required but opens no window by itself. Import the plugin in Figma (Plugins → Development → Import plugin from manifest…, the installer prints the path, copies it to your clipboard and selects the file), run it, then press Enter in the installer (or run `node ~/.grip/grip-bridge.mjs pair --wait`): that opens a 5 minute window and waits until the plugin has paired. They share a secret, stored in the plugin's own storage and in `~/.grip/pairing.json` (owner-only). After that the bridge only accepts a plugin that proves it has the secret, and the plugin only talks to a bridge that proves it too, so a web page or another program on the machine cannot pose as either. Nothing else to do on the normal path. (An install that predates pairing keeps the old behaviour, where the first updated plugin that connects pairs itself, until you run `pair --require`.)
 
-To pair a second plugin install (another Figma profile) or start over: `node ~/.grip/grip-bridge.mjs pair` opens a two minute window; `pair --status` shows the state, `pair --reset` forgets every pairing, `pair --close` closes the window, `pair --require` / `pair --auto` switch between needing a window and letting the first plugin pair itself. A yellow strip with the tooltip "Not paired" means exactly this. `GRIP_PAIRING=off` disables pairing; `GRIP_PAIRING=required` makes every pairing need a window.
+To pair a second plugin install (another Figma profile) or start over: `node ~/.grip/grip-bridge.mjs pair --wait` opens a five minute window and waits for the plugin (plain `pair` opens a two minute window and returns); `pair --status` shows the state, `pair --reset` forgets every pairing, `pair --close` closes the window, `pair --require` / `pair --auto` switch between needing a window and letting the first plugin pair itself. A yellow strip with the tooltip "Not paired" means exactly this. `GRIP_PAIRING=off` disables pairing; `GRIP_PAIRING=required` makes every pairing need a window.
 
 ## Cold start
 

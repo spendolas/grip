@@ -5,7 +5,7 @@
 // is the way to pair ANOTHER plugin install (another Figma profile, a reinstalled plugin) or
 // to start over. It talks to the daemon only through files under GRIP_HOME, so it never
 // starts a daemon and never touches the MCP stdout stream.
-import { PAIR_WINDOW_MS, PairingStore } from './pairing.js';
+import { INSTALL_WINDOW_MS, PAIR_WINDOW_MS, PairingStore, waitForPairing } from './pairing.js';
 
 export function isPairCli(argv: string[]): boolean {
   if (argv.includes('--daemon')) return false;
@@ -16,7 +16,7 @@ function out(msg = '') { process.stdout.write(msg + '\n'); }
 
 // `pair --require` makes every pairing need a window (what a fresh install gets); `--auto` goes back to
 // trust on first use (only while nothing is paired). Both are kept in pairing.json.
-export function runPairCli(argv: string[]): number {
+export async function runPairCli(argv: string[]): Promise<number> {
   const flags = new Set(argv.slice(3));
   const store = new PairingStore();
   if (store.mode === 'off') {
@@ -39,6 +39,18 @@ export function runPairCli(argv: string[]): number {
   if (flags.has('--reset')) {
     store.reset();
     out('Every pairing was removed. Plugins must pair again.');
+  }
+  if (flags.has('--wait')) {
+    // Opens the window and stays until a plugin has paired (or the window ends): the one command an
+    // agent runs AFTER the person says the plugin is imported. Ctrl-C closes the window.
+    let stopped = false;
+    process.once('SIGINT', () => { stopped = true; });
+    out(`Pairing window open for ${Math.round(INSTALL_WINDOW_MS / 60000)} minutes. Open the Grip plugin in Figma now (Plugins > Development > Grip).`);
+    out('Waiting for the plugin to pair (Ctrl-C to cancel)...');
+    const r = await waitForPairing(store, INSTALL_WINDOW_MS, { stop: () => stopped });
+    if (r === 'paired') { out('Paired. The plugin strip turns green once it connects.'); return 0; }
+    out(r === 'timeout' ? 'No plugin paired before the window ended. Check the plugin is open and the bridge is running, then run this again.' : 'Cancelled, window closed.');
+    return 1;
   }
   const until = store.openWindow();
   out(`Pairing window open for ${Math.round(PAIR_WINDOW_MS / 1000)}s (until ${new Date(until).toLocaleTimeString()}).`);

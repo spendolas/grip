@@ -23,6 +23,10 @@
       /* Clickable while there is no bridge (where to install it) ... */
       #state.actionable { cursor: pointer; }
       #state.actionable:hover { filter: brightness(1.08); }
+      /* Grey but NOT clickable: the first seconds after the plugin (re)starts, or after the bridge
+         dropped, while it is still trying to connect (an update restarts both). Reads as "working",
+         never as a failure; only a grey that outlasts the grace period offers the setup click. */
+      #state.connecting { cursor: progress; animation: grip-pulse 900ms ease-in-out infinite; }
       #state.connected { background: var(--c-connected); }
       #state.warning { background: var(--c-warning); }
       #state.error { background: var(--c-error); }
@@ -78,6 +82,21 @@
       let busyCount = 0;
       let errorClearTimer = null;
       let current = 'disconnected';
+      // True while the strip is grey only because it has not had time to connect yet: at start (a
+      // plugin that just updated starts a fresh iframe) and for a while after a drop (the bridge
+      // restarts). Not clickable, no setup pointer; ends on connect or after CONNECT_GRACE_MS.
+      const CONNECT_GRACE_MS = 8000;
+      let connecting = true;
+      let connectingTimer = null;
+      function startConnecting() {
+        connecting = true;
+        if (connectingTimer !== null) clearTimeout(connectingTimer);
+        connectingTimer = setTimeout(() => { connectingTimer = null; connecting = false; render(); }, CONNECT_GRACE_MS);
+      }
+      function stopConnecting() {
+        connecting = false;
+        if (connectingTimer !== null) { clearTimeout(connectingTimer); connectingTimer = null; }
+      }
       let pluginVersion = '';     // from the plugin's own hello (for the tooltip)
       let bridgeVersion = '';     // from the bridge's welcome
       let minBridge = '';         // from the plugin's own hello: the oldest bridge it wants
@@ -255,15 +274,16 @@
       }
 
       // Colour + tooltip + cursor are all derived from the state above, in one place.
+      function isConnecting() { return connecting && current === 'disconnected' && !pairIssue && !updFlash && updPhase !== 'updating'; }
       function render() {
-        el.classList.remove('connected', 'warning', 'error', 'update', 'updating', 'clickable', 'actionable', 'pulsing', 'foreignpulse');
+        el.classList.remove('connecting', 'connected', 'warning', 'error', 'update', 'updating', 'clickable', 'actionable', 'pulsing', 'foreignpulse');
         if (current !== 'disconnected') el.classList.add(current);
         if (pairIssue) el.classList.add('actionable');
         // Purple only while connected: a disconnected strip stays grey.
         const offered = current === 'connected' && !!updLatest && !updClone;
         // Grey means no bridge is listening. The plugin can't start one (the Figma
         // sandbox cannot launch a local process), so offer the install pointer.
-        const needsSetup = (current === 'disconnected' || current === 'error') && !updFlash && updPhase !== 'updating';
+        const needsSetup = (current === 'disconnected' || current === 'error') && !updFlash && updPhase !== 'updating' && !connecting;
         if (offered) {
           el.classList.add(updPhase === 'updating' ? 'updating' : 'update');
           if (updPhase !== 'updating') el.classList.add('clickable');
@@ -274,6 +294,7 @@
         } else if (current === 'connected' && busyCount > 0) {
           el.classList.add('pulsing');
         }
+        if (isConnecting()) el.classList.add('connecting');
         if (foreignPulsing && foreignAlert && current === 'connected') el.classList.add('foreignpulse');
         el.title = tooltip(offered, needsSetup);
       }
@@ -286,6 +307,7 @@
         if (pairIssue === 'needs') return 'Not paired. Run "node __HOME_LABEL__/grip-bridge.mjs pair", then click here';
         if (pairIssue === 'lost') return 'Pairing lost. Click to pair again';
         if (pairIssue === 'unverified') return 'This bridge could not prove who it is. Click to forget the pairing';
+        if (isConnecting()) return 'Connecting…';
         if (needsSetup) return 'Bridge not running. Click for setup';
         if (current !== 'connected') return '';
         if (foreignAlert) {   // phase 2B: the warning first, then whatever the strip would have said about an update
@@ -343,6 +365,7 @@
         let everOpened = false;
         ws.onopen = () => {
           everOpened = true;
+          stopConnecting();
           if (usedTicket) ticketFails = 0;
           else if (storedToken && ticketFails >= 2) { ticketOk = false; }   // it works without the query, not with it
           backoff = 500;
@@ -359,6 +382,7 @@
         };
         ws.onclose = (ev) => {
           busyCount = 0;
+          if (everOpened) startConnecting();   // a bridge that was there dropped: give it a moment before pointing at setup
           if (!everOpened) { if (usedTicket) ticketFails++; else if (ticketFails >= 2) ticketFails = 0; }
           // Mid-update the drop is expected (the bridge restarts): keep "Updating…"
           // until we reconnect. Otherwise nothing is on offer without a bridge.
@@ -377,7 +401,7 @@
         };
         // (While the bridge restarts for an update every failed reconnect fires onerror:
         // that must stay grey, not flicker red.)
-        ws.onerror = () => { if (updPhase !== 'updating') setState('error'); };
+        ws.onerror = () => { if (updPhase !== 'updating' && !connecting) setState('error'); };
         ws.onmessage = (ev) => {
           let msg;
           try { msg = JSON.parse(ev.data); } catch { return; }
@@ -592,7 +616,9 @@
         }
       });
 
+      // (It reads "Connecting…" and is not clickable until the first connect or the grace period ends.)
       // Starting state: disconnected, grey, with the setup tooltip.
+      startConnecting();
       render();
       // The first connect waits (briefly) for the stored token so it can carry its id.
       toCode({ kind: 'pairGet' });

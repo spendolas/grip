@@ -2,6 +2,16 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.15.5
+
+**A smoother first install.** Feedback from a second machine: the pairing window ran out while the plugin was still being found, the manifest was hard to locate, the install left downloads behind, and the plugin showed a clickable grey bar after updating.
+
+- The installer no longer opens the pairing window by itself. It prints the manifest path, selects the file in Finder/Explorer, copies the path to the clipboard and spells out the Figma steps. In a terminal it waits for Enter (you have the plugin on screen), then opens a five minute window and waits until the plugin has paired. An agent runs `node ~/.grip/grip-bridge.mjs pair --wait` after you say the plugin is running. New flags: `--no-open`, `--no-wait`.
+- The install removes what it downloaded (the extracted package, `grip-install.zip` and the checksum files, and their temp folder when left empty), only when the folder is exactly the release layout and sits in the temp folder; `--keep-download` keeps it. A "Footprint" section lists what is kept (bridge, plugin files, skill, service) and what was removed.
+- The Grip skill is installed whenever Claude is installed here (before: only when `~/.claude` already existed); a hand-edited skill is still never overwritten and updates still refresh it.
+- Plugin strip: after an update, a restart or a dropped bridge it shows a pulsing grey "Connecting…" for up to 8 seconds that is not clickable. Only a grey that outlasts it offers "Bridge not running. Click for setup".
+- Install page and README describe the manifest import and the pairing step.
+
 ## 0.15.4
 
 **Agents can now find the image tools.** A real agent spent six attempts putting a local PNG into Figma because `upload_image_from_path` sits in the `assets` category, which the default scope does not load, and nothing said so.

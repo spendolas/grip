@@ -7,15 +7,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 
-export function skillDest(): string | null {
+// `create`: the installer passes true when Claude is installed here (its CLI is on the PATH) but its
+// config folder has not been made yet, so the skill is still put where Claude will look for it.
+export function skillDest(create = false): string | null {
   const base = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-  return existsSync(base) ? join(base, 'skills', 'grip', 'SKILL.md') : null;
+  return existsSync(base) || create ? join(base, 'skills', 'grip', 'SKILL.md') : null;
 }
 
 // Returns a one-line status for the installer / updater to print. Never throws.
-export function installSkillText(next: string): string {
-  const dest = skillDest();
-  if (!dest) return 'no Claude config folder here';
+export function installSkillText(next: string, create = false): string {
+  const dest = skillDest(create);
+  if (!dest) return 'skipped: no Claude config folder here (copy skills/grip/SKILL.md into your agent\'s skills folder if it reads Claude skills)';
   try {
     if (existsSync(dest)) {
       const cur = readFileSync(dest, 'utf8');

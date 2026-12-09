@@ -18,13 +18,13 @@
 //   node install.js --no-register  # install the files only; the agent registers Grip in ITS client
 //   node install.js --print-config # print the connection details and ready-to-paste snippets, install nothing
 
-import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, platform, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectInstallSource, gripHome, stopRunningDaemon, writeInstallRecord } from './update.js';
-import { INSTALL_WINDOW_MS, prepareInstall } from './pairing.js';
+import { INSTALL_WINDOW_MS, PairingStore, prepareInstall, waitForPairing } from './pairing.js';
 import { BRIDGE_VERSION } from './types.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
@@ -38,6 +38,12 @@ const wantHttp = args.has('--http');
 const noRegister = args.has('--no-register');
 const printConfig = args.has('--print-config');
 const noSkill = args.has('--no-skill');
+// Reveal the manifest in the file manager and copy its path (skipped: --no-open, GRIP_NO_OPEN, CI, tests).
+const noOpen = args.has('--no-open') || !!process.env.GRIP_NO_OPEN || !!process.env.CI || !!process.env.GRIP_TEST;
+// Keep the extracted installer (and the archive it came from) instead of removing them at the end.
+const keepDownload = args.has('--keep-download') || !!process.env.GRIP_KEEP_DOWNLOAD;
+// Do not stop at the "plugin imported?" prompt (an interactive run only) and do not open a pairing window.
+const noWait = args.has('--no-wait') || !!process.env.GRIP_NO_OPEN;
 // --mcp-name <name> | --mcp-name=<name>: present means a value is required (a missing,
 // empty or flag-looking value is an error, never silently the default), trimmed, and
 // held to MCP_NAME_RE. The trimmed value is the one used everywhere after this.
@@ -156,7 +162,7 @@ function replaceRunningDaemon() {
 function preparePairing() {
   try {
     const r = prepareInstall(GRIP_HOME);
-    if (r === 'prepared') ok(`pairing: required, window open for ${Math.round(INSTALL_WINDOW_MS / 60000)} minutes. Open the Grip plugin in Figma now; it pairs itself.`);
+    if (r === 'prepared') ok('pairing: required. The pairing window opens only after you say the plugin is imported (below), so it cannot run out early.');
     else if (r === 'kept') log('  · pairing: already set up, left as it was');
     else log('  · pairing: switched off (GRIP_PAIRING=off)');
   } catch (err) { warn(`could not set up pairing (${(err as Error).message}); run \`node ${ENTRY} pair\` before opening the plugin`); }
@@ -405,7 +411,7 @@ function installSkill(): string {
   if (noSkill) return 'skipped (--no-skill)';
   const src = [join(HERE, '..', 'skills', 'grip', 'SKILL.md'), join(HERE, 'skills', 'grip', 'SKILL.md')].find((p) => existsSync(p));
   if (!src) return 'not in this bundle';
-  return installSkillText(readFileSync(src, 'utf8'));
+  return installSkillText(readFileSync(src, 'utf8'), hasClaudeCli());
 }
 
 // Decided before anything is written, so a refusal leaves the disk untouched.
@@ -420,23 +426,160 @@ if (wantHttp) installPersistentDaemon();
 log();
 log(`\x1b[1m\x1b[32mDone.\x1b[0m Grip ${BRIDGE_VERSION} installed.`);
 log();
+
+// --- guided plugin import -------------------------------------------------------------------
+
+const MANIFEST = join(PLUGIN_DIR, 'manifest.json');
+
+function tryRun(cmd: string, argv: string[], input?: string): boolean {
+  try { execFileSync(cmd, argv, { stdio: ['pipe', 'ignore', 'ignore'], input, timeout: 5000 }); return true; }
+  catch { return false; }
+}
+// Show the manifest in the file manager and put its path on the clipboard, so the Figma file
+// dialog is one paste (or one drag) away. Best effort; reports what actually worked.
+function helpLocateManifest(): { revealed: boolean; copied: boolean } {
+  if (noOpen || !pluginInstalled) return { revealed: false, copied: false };
+  let revealed = false, copied = false;
+  if (PLAT === 'darwin') { revealed = tryRun('open', ['-R', MANIFEST]); copied = tryRun('pbcopy', [], MANIFEST); }
+  else if (PLAT === 'win32') {
+    // explorer.exe exits 1 even when it opens the window, so it is fire-and-forget
+    try { const c = spawn('explorer.exe', [`/select,${MANIFEST}`], { stdio: 'ignore', detached: true }); c.on('error', () => { /* no explorer here */ }); c.unref(); revealed = true; } catch { /* none */ }
+    copied = tryRun('clip', [], MANIFEST);
+  } else {
+    revealed = tryRun('xdg-open', [PLUGIN_DIR]);
+    copied = tryRun('wl-copy', [], MANIFEST) || tryRun('xclip', ['-selection', 'clipboard'], MANIFEST);
+  }
+  return { revealed, copied };
+}
+
+const interactive = !!process.stdin.isTTY && !!process.stdout.isTTY && !noWait;
+const located = helpLocateManifest();
+const manifestShown = pluginInstalled ? MANIFEST : 'the figma-plugin folder of your Grip checkout (after `npm run build` there)';
+const where = pluginInstalled
+  ? `\x1b[1m${MANIFEST}\x1b[0m${located.copied ? '\n     (path copied to your clipboard' + (located.revealed ? '; the file is selected in a file-manager window' : '') + ')'
+      : located.revealed ? '\n     (the file is selected in a file-manager window)' : ''}`
+  : `\x1b[1m${manifestShown}\x1b[0m`;
+
 log('Next:');
 log(noRegister
   ? '  1. Register Grip in your MCP client (details above), then restart it.'
   : '  1. Restart your agent so it picks up the new server.');
-if (pluginInstalled) {
-  log('  2. In Figma: Plugins → Development → Import plugin from manifest…');
-  log(`     and choose \x1b[1m${join(PLUGIN_DIR, 'manifest.json')}\x1b[0m`);
-  log('     (import THIS copy, not the repo folder, so updates can refresh it in place).');
+log('  2. Add the plugin to Figma (Figma Desktop; it takes a minute):');
+log('       a. Open any design file, then the menu: Plugins → Development → Import plugin from manifest…');
+log(`       b. Choose ${where}`);
+log(pluginInstalled
+  ? '          (import THIS copy, not a repo folder, so updates can refresh it in place).'
+  : '          (a clone is updated with git pull && npm run build).');
+log('       c. Run it: Plugins → Development → Grip. A thin grey strip appears; that is fine for now.');
+log('  3. Pair it with the bridge. This is a one-time handshake that opens a 5 minute window ONLY when you ask:');
+
+let paired: 'paired' | 'timeout' | 'stopped' | 'skipped' = 'skipped';
+if (interactive) {
+  log('     When the strip is showing, press \x1b[1mEnter\x1b[0m here (the window opens then).');
+  await new Promise<void>((res) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    rl.question('', () => { rl.close(); res(); });
+    rl.on('close', () => res());
+  });
+  if (!wantHttp) {
+    // on demand mode: nothing is running yet, so start the bridge for the handshake (it exits on its own when idle)
+    try { const d = spawn(process.execPath, [ENTRY, '--daemon'], { detached: true, stdio: 'ignore' }); d.on('error', () => { /* reported by the pairing wait */ }); d.unref(); } catch { warn('could not start the bridge; start it with: node ' + ENTRY + ' --daemon'); }
+  }
+  log('     Pairing window open. Click the plugin strip if it does not pair within ~10 seconds.');
+  let stopped = false;
+  process.once('SIGINT', () => { stopped = true; });
+  paired = await waitForPairing(new PairingStore(GRIP_HOME), INSTALL_WINDOW_MS, { stop: () => stopped });
+  if (paired === 'paired') ok('paired. The strip turns \x1b[32mgreen\x1b[0m once it connects.');
+  else warn(`no plugin paired (${paired}). Open the plugin, then run: node ${ENTRY} pair --wait`);
 } else {
-  log('  2. In Figma: Plugins → Development → Import plugin from manifest…');
-  log('     and choose the \x1b[1mfigma-plugin\x1b[0m folder of your Grip checkout (after `npm run build` there).');
+  log(`     Once the plugin is running, open the window: \x1b[1mnode ${ENTRY} pair --wait\x1b[0m`);
+  log('     (it waits until the plugin has paired, up to 5 minutes).');
+  log('');
+  log('  \x1b[1mFor an agent running this installer:\x1b[0m do NOT open the pairing window yet. Walk the user through');
+  log('  steps 2a-2c, wait until they say the plugin is running, then run the `pair --wait` command above and');
+  log('  report whether it paired.');
 }
-log(`  3. Run the plugin within ${Math.round(INSTALL_WINDOW_MS / 60000)} minutes: it pairs itself with the bridge on first contact.`);
-log('     Ask your agent to read your selection; the strip turns \x1b[32mgreen\x1b[0m.');
-log(`     Later (another Figma profile, or the window closed): node ${ENTRY} pair`);
+log('     Then ask your agent to read your Figma selection.');
+log(`     Later (another Figma profile, or a reinstall): node ${ENTRY} pair --wait`);
 log();
 log(`Agent skill (a short tool guide for Claude): ${skillResult}`);
+log();
+
+// --- remove what the install downloaded --------------------------------------------------------
+
+// The installer ran from an extracted grip-install.zip. Everything it needs now lives under GRIP_HOME,
+// so the extracted folder (and the archive and checksum files that came with it) can go. Strict:
+// only a folder that looks exactly like the release layout, made of plain files, never a link, never
+// anything holding other data; the folder holding the archive is only removed when it is left empty
+// and sits in the temp folder.
+const DOWNLOAD_ROOT_ENTRIES = new Set(['bridge', 'figma-plugin', 'skills', 'THIRD-PARTY-NOTICES.txt']);
+const DOWNLOAD_SIBLINGS = ['grip-install.zip', 'SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'compat.json'];
+
+// Only regular files (and plain folders) below `dir`, at most 4 levels. Anything else = not ours.
+function plainTree(dir: string, depth = 0): boolean {
+  if (depth > 4) return false;
+  for (const name of readdirSync(dir)) {
+    const st = lstatSync(join(dir, name));
+    if (st.isDirectory()) { if (!plainTree(join(dir, name), depth + 1)) return false; }
+    else if (!st.isFile()) return false;
+  }
+  return true;
+}
+function inside(child: string, parent: string): boolean {
+  const c = resolve(child), p = resolve(parent);
+  return c === p || c.startsWith(p.endsWith(sep) ? p : p + sep);
+}
+
+function removeDownload(): { removed: string[]; note: string } {
+  const removed: string[] = [];
+  if (keepDownload) return { removed, note: 'kept (--keep-download)' };
+  if (INSTALL_TYPE !== 'release') return { removed, note: 'nothing to remove (developer clone: your checkout is left alone)' };
+  try {
+    if (basename(HERE) !== 'bridge') return { removed, note: 'left in place (the installer is not in the release layout)' };
+    const root = dirname(HERE);
+    const real = realpathSync(root);
+    if (inside(real, GRIP_HOME) || inside(GRIP_HOME, real) || inside(real, HOME) && real === HOME) return { removed, note: 'left in place (it is the install folder)' };
+    const entries = readdirSync(root);
+    if (!entries.includes('bridge') || entries.some((e) => !DOWNLOAD_ROOT_ENTRIES.has(e)) || !plainTree(root)) {
+      return { removed, note: `left in place (${root} holds files that are not part of the release)` };
+    }
+    try { if (inside(process.cwd(), root)) process.chdir(tmpdir()); } catch { /* none */ }
+    rmSync(root, { recursive: true, force: true });
+    removed.push(root);
+    // The archive and checksum files that came with it, and the folders they sit in: only below the
+    // temp folder (never the temp folder itself, never anywhere else), the folder only if left empty.
+    // Checks the extract folder's parent and then ITS parent (the download folder: <dl>/extract/grip).
+    const tmp = realpathSync(tmpdir());
+    let dir = dirname(root);
+    for (let i = 0; i < 2; i++) {
+      let d: string;
+      try { d = realpathSync(dir); } catch { break; }
+      if (d === tmp || !inside(d, tmp)) break;
+      for (const n of DOWNLOAD_SIBLINGS) {
+        const f = join(d, n);
+        try { if (lstatSync(f).isFile()) { rmSync(f); removed.push(f); } } catch { /* not there */ }
+      }
+      try { rmdirSync(d); removed.push(d); } catch { /* not empty: something else lives there, leave it */ break; }
+      dir = dirname(d);
+    }
+    return { removed, note: 'removed' };
+  } catch (err) {
+    return { removed, note: `could not remove everything (${(err as Error).message})` };
+  }
+}
+
+const cleanup = removeDownload();
+log('\x1b[1mFootprint\x1b[0m');
+log(`  Kept, in ${HOME_LABEL}:`);
+log(`    grip-bridge.mjs    the bridge (one file; the agent connects to it)`);
+log(`    figma-plugin/      the plugin files; the manifest you import lives here`);
+log(`    install.json, pairing.json   install record and the pairing secret (owner-only)`);
+if (wantHttp) log(`  Kept, background service: a login item that keeps the bridge running (${PLAT === 'darwin' ? FLAVOUR.daemonAppName + '.app in ~/Applications' : PLAT === 'win32' ? 'a Startup entry' : 'a systemd user service'}).`);
+log(`  Kept: logs ~/${FLAVOUR.filePrefix}.log, status ~/${FLAVOUR.filePrefix}.status; the agent skill (${skillResult.startsWith('installed') || skillResult === 'already current' ? 'in your Claude skills folder' : 'see above'}).`);
+if (cleanup.removed.length) {
+  log('  Removed (downloaded for the install, no longer needed):');
+  for (const r of cleanup.removed) log(`    ${r}`);
+} else log(`  Downloaded files: ${cleanup.note}`);
 log();
 if (INSTALL_TYPE === 'clone') {
   log('Updating later: this is a developer install. Run `git pull && npm run build && node bridge/install.mjs`');

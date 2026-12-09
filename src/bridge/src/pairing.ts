@@ -215,13 +215,33 @@ export class PairingStore {
 }
 
 // Fresh install (src/install.ts): the installer is run by a person who is present, so it is the
-// one moment pairing can be set up without trust on first use. Writes {"required":true} and opens
-// a window long enough to open Figma and run the plugin. An existing pairing.json is left alone.
+// one moment pairing can be set up without trust on first use. Writes {"required":true} but opens
+// NO window: the window opens only once the person says the plugin is imported (the installer's
+// own prompt, or `pair --wait`), so it cannot run out while they are still finding the manifest.
+// An existing pairing.json is left alone.
 export function prepareInstall(dir?: string): 'prepared' | 'kept' | 'off' {
   const store = new PairingStore(dir);
   if (!store.active()) return 'off';
   if (store.hasFile()) return 'kept';
   store.setRequired(true);
-  store.openWindow(INSTALL_WINDOW_MS);
   return 'prepared';
+}
+
+// Open a window and wait until one more plugin install has paired (the grant closes the window),
+// the window runs out, or `stop()` returns true. Always closes the window on the way out.
+// Resolves to 'paired' | 'timeout' | 'stopped'. `tick` gets the seconds left, about once a second.
+export async function waitForPairing(store: PairingStore, ms = INSTALL_WINDOW_MS, opts: { stop?: () => boolean; tick?: (secondsLeft: number) => void; pollMs?: number } = {}): Promise<'paired' | 'timeout' | 'stopped'> {
+  const before = store.status().paired;
+  const until = store.openWindow(ms);
+  let lastTick = 0;
+  try {
+    for (;;) {
+      if (store.status().paired > before) return 'paired';
+      if (opts.stop?.()) return 'stopped';
+      const left = until - Date.now();
+      if (left <= 0) return 'timeout';
+      if (opts.tick && Date.now() - lastTick >= 1000) { lastTick = Date.now(); opts.tick(Math.ceil(left / 1000)); }
+      await new Promise((r) => setTimeout(r, opts.pollMs ?? 500));
+    }
+  } finally { store.closeWindow(); }
 }

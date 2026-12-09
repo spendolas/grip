@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { WebSocket } from 'ws';
 import { PluginBridge } from '../dist/ws-server.js';
-import { PairingStore, authProof, authLabel, parsePairingMode, prepareInstall } from '../dist/pairing.js';
+import { PairingStore, authProof, authLabel, parsePairingMode, prepareInstall, waitForPairing } from '../dist/pairing.js';
 delete process.env.GRIP_PAIRING;   // the file decides in these tests
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -200,7 +200,7 @@ assert.equal(parsePairingMode(undefined), 'auto'); assert.equal(parsePairingMode
   assert.equal(prepareInstall(idir), 'prepared');
   const st = new PairingStore(idir);
   assert.equal(st.mode, 'required', 'the installer made pairing required');
-  assert.ok(st.enforced() && st.windowOpen() && st.mayGrant() && st.tokens().length === 0);
+  assert.ok(st.enforced() && !st.windowOpen() && !st.mayGrant() && st.tokens().length === 0, 'no window until the person asks');
   assert.equal(prepareInstall(idir), 'kept', 'an existing setup is left alone');
   // the attack: a null-origin page connecting to a fresh required daemon with NO window
   st.closeWindow();
@@ -254,6 +254,23 @@ assert.equal(parsePairingMode(undefined), 'auto'); assert.equal(parsePairingMode
   new PairingStore(idir).setRequired(true); assert.equal(new PairingStore(idir).mode, 'required');
   fresh.close(); for (const x of [page, a, b]) try { x.ws.close(); } catch {}
   rmSync(idir, { recursive: true, force: true });
+}
+
+// ---- 4. waitForPairing: opens the window, resolves when a plugin pairs (window then closed), times out otherwise
+{
+  const wdir = mkdtempSync(join(tmpdir(), 'grip-pairing-wait-'));
+  const ws1 = new PairingStore(wdir, 'required');
+  const p1 = waitForPairing(ws1, 5000, { pollMs: 50 });
+  await waitFor(() => ws1.windowOpen());
+  ws1.grant('null');
+  assert.equal(await p1, 'paired');
+  assert.ok(!ws1.windowOpen(), 'window closed after the grant');
+  const ws2 = new PairingStore(mkdtempSync(join(tmpdir(), 'grip-pairing-wait-')), 'required');
+  assert.equal(await waitForPairing(ws2, 300, { pollMs: 50 }), 'timeout');
+  assert.ok(!ws2.windowOpen(), 'window closed after the timeout');
+  let stop = false; setTimeout(() => { stop = true; }, 200);
+  assert.equal(await waitForPairing(ws2, 5000, { pollMs: 50, stop: () => stop }), 'stopped');
+  assert.ok(!ws2.windowOpen());
 }
 
 bridge.close();

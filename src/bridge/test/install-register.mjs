@@ -36,11 +36,13 @@ const fresh = () => ({ home: mkdtempSync(join(tmpdir(), 'grip-reg-home-')), gh: 
   assert.ok(!existsSync(join(home, '.claude.json')), 'no ~/.claude.json written');
   assert.match(r.stdout, /Not registering \(--no-register\)/);
   assert.match(r.stdout, /Register Grip in your MCP client/);
-  // a fresh install makes pairing required and opens the installer window
-  assert.match(r.stdout, /pairing: required, window open for 5 minutes/);
+  // a fresh install makes pairing required but opens NO window: that happens when the user says the plugin is imported
+  assert.match(r.stdout, /pairing: required\. The pairing window opens only after/);
+  assert.match(r.stdout, /pair --wait/);
+  assert.match(r.stdout, /Import plugin from manifest/);
+  assert.ok(!existsSync(join(gh, 'pairing-window.json')), 'no pairing window at install');
   const pj = JSON.parse(readFileSync(join(gh, 'pairing.json'), 'utf8'));
   assert.strictEqual(pj.required, true); assert.deepStrictEqual(pj.tokens, []);
-  assert.ok(JSON.parse(readFileSync(join(gh, 'pairing-window.json'), 'utf8')).until > Date.now() + 250_000, 'window is open for ~5 minutes');
   // running the installer again leaves an existing pairing setup alone
   const again = run(['--no-register'], home, gh);
   assert.match(again.stdout, /pairing: already set up/);
@@ -183,5 +185,42 @@ const fresh = () => ({ home: mkdtempSync(join(tmpdir(), 'grip-reg-home-')), gh: 
     assert.notStrictEqual(r.status, 0, 'foreign grip entry in CLAUDE_CONFIG_DIR is refused');
     assert.match(r.stderr, /claude mcp remove -s user grip/);
   }
+}
+
+// ---- downloaded files are removed after the install (strictly), the skill is installed, the footprint is reported
+{
+  const mkRelease = (extra) => {
+    const dl = mkdtempSync(join(tmpdir(), 'grip-dl-'));
+    const root = join(dl, 'extract', 'grip');
+    mkdirSync(join(root, 'bridge'), { recursive: true }); mkdirSync(join(root, 'figma-plugin')); mkdirSync(join(root, 'skills', 'grip'), { recursive: true });
+    for (const f of ['install.mjs', 'grip-bridge.mjs']) writeFileSync(join(root, 'bridge', f), readFileSync(join(HERE, '..', '..', '..', 'bridge', f)));
+    for (const n of ['manifest.json', 'code.js', 'ui.html']) writeFileSync(join(root, 'figma-plugin', n), '{}');
+    writeFileSync(join(root, 'skills', 'grip', 'SKILL.md'), '---\nname: grip\nmanaged-by: grip-installer\n---\nskill body\n');
+    writeFileSync(join(dl, 'grip-install.zip'), 'zip'); writeFileSync(join(dl, 'SHA256SUMS.txt'), 'sums');
+    if (extra) writeFileSync(join(root, extra), 'mine');
+    return { dl, root };
+  };
+  const go = (root, flags = []) => {
+    const { home, gh } = fresh();
+    mkdirSync(join(home, '.claude'));   // a Claude config folder exists, so the skill goes in
+    const r = spawnSync(process.execPath, [join(root, 'bridge', 'install.mjs'), '--no-register', ...flags], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, GRIP_HOME: gh, GRIP_STATUS_PATH: join(gh, 'nostatus.json') }, encoding: 'utf8',
+    });
+    return { r, home, gh };
+  };
+  { const { dl, root } = mkRelease(); const { r, home, gh } = go(root);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!existsSync(dl), 'the extracted folder, the archive and the temp folder are gone');
+    assert.ok(existsSync(join(gh, 'figma-plugin', 'manifest.json')) && existsSync(join(gh, 'grip-bridge.mjs')), 'what the bridge needs is kept');
+    assert.ok(existsSync(join(home, '.claude', 'skills', 'grip', 'SKILL.md')), 'the skill is installed');
+    assert.match(r.stdout, /Footprint/); assert.match(r.stdout, /Removed/); assert.match(r.stdout, /Kept, in/);
+    assert.match(r.stdout, /pair --wait/); }
+  { const { dl, root } = mkRelease(); const { r } = go(root, ['--keep-download']);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(existsSync(join(root, 'bridge', 'install.mjs')) && existsSync(join(dl, 'grip-install.zip')), '--keep-download keeps everything'); }
+  { const { dl, root } = mkRelease('my-notes.txt'); const { r } = go(root);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(existsSync(join(root, 'my-notes.txt')), 'a folder holding files that are not the release is never removed');
+    assert.match(r.stdout, /left in place/); }
 }
 console.log('install-register.mjs OK');

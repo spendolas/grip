@@ -431,7 +431,7 @@ async function main() {
     process.exit(await runUpdateCli(process.argv));
   }
   if (IS_PAIR_CLI) {
-    process.exit(runPairCli(process.argv));
+    process.exit(await runPairCli(process.argv));
   }
   if (IS_FOREIGN_CLI) {   // phase 2B
     process.exit(await runForeignCli(process.argv));
