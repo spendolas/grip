@@ -39,7 +39,8 @@ const noRegister = args.has('--no-register');
 const printConfig = args.has('--print-config');
 const noSkill = args.has('--no-skill');
 // Reveal the manifest in the file manager and copy its path (skipped: --no-open, GRIP_NO_OPEN, CI, tests).
-const noOpen = args.has('--no-open') || !!process.env.GRIP_NO_OPEN || !!process.env.CI || !!process.env.GRIP_TEST;
+// A relocated GRIP_HOME means a test or a custom setup, never a person about to import the plugin.
+const noOpen = args.has('--no-open') || !!process.env.GRIP_NO_OPEN || !!process.env.CI || !!process.env.GRIP_TEST || !!process.env.GRIP_HOME;
 // Keep the extracted installer (and the archive it came from) instead of removing them at the end.
 const keepDownload = args.has('--keep-download') || !!process.env.GRIP_KEEP_DOWNLOAD;
 // Do not stop at the "plugin imported?" prompt (an interactive run only) and do not open a pairing window.
