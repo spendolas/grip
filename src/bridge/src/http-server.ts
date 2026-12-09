@@ -18,6 +18,9 @@ import { clip, type PluginBridge } from './ws-server.js';
 
 const SESSION_IDLE_MS = Number(process.env.GRIP_HTTP_IDLE_MS ?? 5 * 60_000);   // reap a session with no activity this long
 const PENDING_GRACE_MS = Number(process.env.GRIP_HTTP_PENDING_MS ?? 60_000);   // reap a session that never finished initialize
+// A session that holds a file binding is kept much longer: the binding lives only in memory, so reaping an
+// idle-but-bound session made the agent's next call 404, re-initialize, and then fail with ambiguous_active_file.
+const BOUND_IDLE_MS = Number(process.env.GRIP_HTTP_BOUND_IDLE_MS ?? 4 * 3600_000);
 const SWEEP_MS = Number(process.env.GRIP_HTTP_SWEEP_MS ?? 60_000);             // how often the reaper runs
 
 interface HttpSession {
@@ -223,7 +226,7 @@ export class HttpServer {
         this.sweepTimer = setInterval(() => {
           const now = Date.now();
           for (const [id, e] of this.sessions) {
-            if (now - e.lastActivity > SESSION_IDLE_MS) this.cleanup(id, 'idle');
+            if (now - e.lastActivity > (e.live.session.bind ? BOUND_IDLE_MS : SESSION_IDLE_MS)) this.cleanup(id, e.live.session.bind ? 'idle (bound)' : 'idle');
           }
           // Backstop for the leak: any session still un-initialized past the
           // grace never will be — reap it even if onclose never fired.

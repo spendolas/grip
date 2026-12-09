@@ -2,6 +2,17 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.15.4
+
+**Agents can now find the image tools.** A real agent spent six attempts putting a local PNG into Figma because `upload_image_from_path` sits in the `assets` category, which the default scope does not load, and nothing said so.
+
+- The Grip skill, the session instructions and the `run_script` guidance now say that only core categories are loaded by default, that `grip_capabilities` with no arguments lists every category, and that `grip_load_tools` loads one. "Plugin API features no tool covers" now says to check for an unloaded category first.
+- New table row: put a local image into Figma = load `assets`, `upload_image_from_path` (returns `imageHash`), then an IMAGE fill via `create_node` props or `run_script`. It also says `fetch` and `createImageAsync(url)` are blocked in the plugin sandbox, and that the path tool reads only home and temp folders, not `~/Library`.
+- `run_script` adds a hint after a failed `fetch` / `createImageAsync`, and when `figma.createImage` is called with a very large base64 literal, pointing to `upload_image_from_path`.
+- `create_node` and `upload_image_from_path` descriptions mention image fills and the hash.
+- **File binding drops.** Cause: an HTTP session idle for 5 minutes was reaped, taking its in-memory `set_active_file` binding with it; the agent's next call re-initialised a fresh session and, with two files open, failed with `ambiguous_active_file`. A session that holds a binding is now kept 4 hours (`GRIP_HTTP_BOUND_IDLE_MS`). `set_active_file` results also carry a `note` saying the binding is lost if the session drops and how to make it self-restoring (`?file=` / `GRIP_FILE`).
+- **False "other agent is already bound" warning.** A leftover session of the same agent's earlier connection was counted as another agent. Only sessions that made a call in the last 10 minutes (`GRIP_AGENT_ACTIVE_MS`) now count.
+
 ## 0.15.3
 
 **The Grip skill tells agents to link every Figma layer they mention.** A new short section says to give a clickable `https://www.figma.com/design/<fileKey>/...?node-id=12-34` link instead of a bare node id, how the id converts (colon to hyphen), and where to get the file key. Skill text only; no code change.

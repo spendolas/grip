@@ -597,7 +597,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'create_node',
     description:
-      'Create a new node. Types: FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, POLYGON, STAR, VECTOR, COMPONENT, INSTANCE (requires componentId). `props` applies any set_node_property values at creation time.',
+      'Create a new node. Types: FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, POLYGON, STAR, VECTOR, COMPONENT, INSTANCE (requires componentId). `props` applies any set_node_property values at creation time. RECTANGLE/FRAME take IMAGE fills (hash: upload_image_from_path).',
     schema: z.object({
       type: z.enum([
         'FRAME', 'TEXT', 'RECTANGLE', 'ELLIPSE',
@@ -804,7 +804,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'upload_image_from_path',
-    description: 'Bridge reads an image from a local filesystem path and registers it. Bypasses MCP stdio truncation entirely. Returns imageHash.',
+    description: 'Bridge reads an image from a local filesystem path and registers it. Bypasses MCP stdio truncation entirely. Reads only home and temp folders (not ~/Library). Returns imageHash for an IMAGE fill (create_node props or run_script); fetch and createImageAsync(url) are blocked in the plugin.',
     schema: z.object({ path: z.string() }),
   },
   {

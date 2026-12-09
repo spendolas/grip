@@ -2,7 +2,7 @@
 // file / grip_health) and ws-server.ts (welcome frame + plugin-mismatch warning)
 // so they can never drift. Keep in lockstep with bridge/package.json + the
 // plugin's PLUGIN_VERSION on a release bump.
-export const BRIDGE_VERSION = '0.15.3';
+export const BRIDGE_VERSION = '0.15.4';
 
 // The OLDEST Figma plugin version this bridge supports. The published plugin is
 // updated through Figma, not by the bridge's self-updater, so an installed
@@ -170,6 +170,8 @@ export interface McpSession {
   // True once this session has been shown the "update available" notice on a
   // tool result (it is appended to the FIRST successful result only, once).
   updateNoticeSent: boolean;
+  // Last tool call (ms). Other agents' bindings count in warnings/boundAgents only while recent; undefined = counts.
+  lastActiveAt?: number;
   // True when the notice throttle (once per 3 days per version, across
   // sessions) was claimed for this session at creation, i.e. the session
   // `instructions` already carry the paragraph; the first tool result then

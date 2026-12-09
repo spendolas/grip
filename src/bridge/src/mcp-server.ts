@@ -16,7 +16,7 @@ import {
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
 import { SnapshotStore, snapshotTool, type SnapshotArgs } from './snapshot.js';
-import { scriptHint, classifyScript, heavyWalk, HEAVY_WALK_WARNING, recordScriptCall, measureScripts, preferParagraph, type MeasureArgs } from './script-hints.js';
+import { imageHint, scriptHint, classifyScript, heavyWalk, HEAVY_WALK_WARNING, recordScriptCall, measureScripts, preferParagraph, type MeasureArgs } from './script-hints.js';
 import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
@@ -239,8 +239,12 @@ function wireBridgeEvents(bridge: PluginBridge) {
 // The OTHER live MCP sessions (other agents). Used only for counts
 // (list_files boundAgents, set_active_file warnings, grip_health otherAgents);
 // no other agent's id or name is ever returned.
+const AGENT_ACTIVE_MS = Number(process.env.GRIP_AGENT_ACTIVE_MS ?? 10 * 60_000);
 function otherSessions(self: McpSession): McpSession[] {
-  return liveSessions.map((l) => l.session).filter((s) => s !== self);
+  // Only agents that called something recently: an idle leftover session is usually the same agent's
+  // earlier connection (a client that reconnects gets a new session), not a second agent.
+  const now = Date.now();
+  return liveSessions.map((l) => l.session).filter((s) => s !== self && (s.lastActiveAt === undefined || now - s.lastActiveAt <= AGENT_ACTIVE_MS));
 }
 
 export function createSession(bridge: PluginBridge): LiveSession {
@@ -254,6 +258,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
     rateBucket: { tokens: RATE_LIMIT_BURST, lastRefillMs: Date.now() },
     toolScopeSpec: null,
     updateNoticeSent: false,
+    lastActiveAt: Date.now(),
   };
   // Agent update notice (this paragraph + the first tool result's text block):
   // only when an update is signalled (available AND compatible with every
@@ -346,6 +351,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
     }
     // Per-call context the bridge fills in (time spent queued behind other
     // calls, a retry hint on plugin_working / plugin_busy / plugin_overloaded).
+    session.lastActiveAt = Date.now();
     const ctx: CallContext = {};
     // Heavy page-wide findAll: warn BEFORE it runs (a log notification, which clients may show), and again
     // in the result below. Never blocks.
@@ -409,6 +415,8 @@ export function createSession(bridge: PluginBridge): LiveSession {
           (res as any).content.push({ type: 'text' as const, text: h.text });
           process.stderr.write(`[grip] hint ${sid} run_script ${h.pattern}\n`);
         }
+        const ih = rejected ? undefined : imageHint((args as any).code as string, (res as any)?.isError ? String((res as any).content[0]?.text ?? '') : '');
+        if (ih) { (res as any).content.push({ type: 'text' as const, text: ih }); process.stderr.write(`[grip] hint ${sid} run_script image_import\n`); }
         recordScriptCall({ t: Date.now(), v: BRIDGE_VERSION, s: sid, p: h.patterns, ms, ok: !(res as any)?.isError, h: !!h.text, n: ((args as any).code as string).length });
       } catch { /* a hint never breaks a call */ }
     }
@@ -637,7 +645,10 @@ export function createSession(bridge: PluginBridge): LiveSession {
     if (name === 'set_active_file') {
       try {
         const target = (parsed.data as { target: string }).target;
-        return okResult(bridge.setActive(target, session, otherSessions(session)));
+        return okResult({
+          ...bridge.setActive(target, session, otherSessions(session)),
+          note: 'The binding lives in the daemon memory for this MCP session. It survives plugin reconnects, but is lost if the session is dropped (client reconnect after a long idle gap, daemon restart): then calls fail with ambiguous_active_file while several files are open. Bind again, or add ?file=<key|name|url> to the /mcp URL (GRIP_FILE for stdio) so a reconnect re-binds by itself.',
+        });
       } catch (err) {
         return errorResult((err as Error).message);
       }

@@ -29,12 +29,13 @@ export const PREFER_TABLE: Prefer[] = [
   { want: 'create many layers', call: 'create_tree', cost: 'one call, one undo step, up to 2000 layers' },
   { want: 'replace text', call: 'replace_text', cost: 'one bounded call, handles fonts' },
   { want: 'styles, variables, selection, plugin data, export', call: 'get_styles / get_variables / get_selection / get_plugin_data / export_node', cost: 'no script round trip' },
+  { want: 'put a local image or file into Figma', call: "grip_load_tools {categories:['assets']}, then upload_image_from_path (returns imageHash), then an IMAGE fill via create_node props or run_script", cost: 'fetch and createImageAsync(url) are blocked in the plugin sandbox' },
 ];
 
 // When run_script IS the right tool (kept short; the same list is in the Grip skill).
 export const RUN_SCRIPT_RIGHT = [
   'logic that depends on what it just read, in one undo step',
-  'Plugin API features no tool covers yet',
+  'Plugin API features no tool covers (check grip_capabilities for an unloaded category first)',
   'per-layer computation (maths, transforms, conditional edits)',
   'a multi-step batch that must be atomic',
 ];
@@ -77,6 +78,16 @@ export const SCRIPT_PATTERNS: ScriptPattern[] = [
     better: 'export_node (formats, scale, and a path to write to disk)' },
 ];
 
+// Image import from inside a script: the plugin sandbox has no network, and a huge base64 literal does not
+// fit the call. Returns a hint when the script (and, for fetch, its error) shows the pattern.
+export const IMAGE_NETWORK_HINT = "grip hint: network access is blocked in the plugin sandbox (fetch and figma.createImageAsync(url) fail, also for localhost). To import an image, load the assets category (grip_load_tools {categories:['assets']}) and use upload_image_from_path (reads from home and temp folders, not ~/Library); it returns an imageHash for an IMAGE fill.";
+export const IMAGE_BIG_HINT = "grip hint: figma.createImage with a very large base64 payload overflows the call. Load the assets category (grip_load_tools {categories:['assets']}) and use upload_image_from_path, which reads the file on the bridge side and returns an imageHash.";
+export function imageHint(code: string, errText: string): string | undefined {
+  if (/\bfigma\.createImage\s*\(/.test(code) && code.length > 50_000) return IMAGE_BIG_HINT;
+  if (errText && /\b(?:fetch\s*\(|createImageAsync\s*\()/.test(code) && /failed to fetch|fetch failed|network|createImageAsync|unable to create image/i.test(errText)) return IMAGE_NETWORK_HINT;
+  return undefined;
+}
+
 export function classifyScript(code: string): string[] {
   const out: string[] = [];
   for (const p of SCRIPT_PATTERNS) { try { if (p.test(code)) out.push(p.id); } catch { /* a bad pattern never breaks a call */ } }
@@ -115,6 +126,7 @@ export function scriptHint(code: string, ms: number, shown: Record<string, numbe
 export function preferParagraph(): string {
   return 'Prefer the dedicated tools over run_script (faster, fewer tokens, no risk to Figma\'s single thread): ' +
     PREFER_TABLE.map((r) => `${r.want} → ${r.call}`).join('; ') + '. ' +
+    'Only core tool categories are loaded by default: call grip_capabilities with no arguments to list every category (assets, vector, library, storage, misc...), and grip_load_tools {categories:[...]} to load one. ' +
     'run_script is right for ' + RUN_SCRIPT_RIGHT.join('; ') + '. Grip adds a one-line hint to a run_script result when a dedicated call would have done it. ' +
     `There is a Grip skill named "${SKILL_NAME}": invoke it (Skill tool) before your first Grip action in Figma, and before writing any run_script. It is the full table with measured costs. If your own rules say to invoke other skills first, this one comes with them.`;
 }

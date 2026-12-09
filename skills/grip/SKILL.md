@@ -21,13 +21,18 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | Replace text | `replace_text` | one bounded call, loads fonts itself |
 | Styles, variables, selection, plugin data, export | `get_styles`, `get_variables`, `get_selection`, `get_plugin_data`, `export_node` | no script round trip |
 | Audit a file or subtree | `get_audit` | yields, never freezes |
+| Put a local image or file into Figma | `grip_load_tools {categories:['assets']}`, then `upload_image_from_path` (returns `imageHash`), then set it as an IMAGE fill via `create_node` props or `run_script` | one call; `fetch` and `createImageAsync(url)` fail in the sandbox ("Failed to fetch", also for localhost) |
 
 Start with `get_page_context` (which file and page, cheap). For a big frame read `detail:'lean'` first, then read what you need in full. A result with `truncated:true` was cut at the size cap; its stubs carry ids to read next. With several files open, pin one with `set_active_file` or aim a call with `on_file`.
+
+## Not every tool is loaded
+
+Only the core categories are loaded by default. Call `grip_capabilities` with no arguments to list ALL categories, loaded or not (assets, vector, library, storage, misc ...), and `grip_load_tools {categories:[...]}` to load one. Check there before concluding a tool does not exist or reaching for `run_script`. `upload_image_from_path` only reads from the home and temp folders, not `~/Library`; the plugin sandbox has no network.
 
 ## When run_script IS right
 
 - Logic that depends on what it just read, in one undo step.
-- Plugin API features no tool covers yet.
+- Plugin API features no tool covers (check grip_capabilities for an unloaded category first).
 - Per-layer computation (maths, transforms, conditional edits).
 - A multi-step batch that must be atomic.
 

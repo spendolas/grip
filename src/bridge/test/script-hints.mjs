@@ -183,3 +183,18 @@ ws.close();
 await sleep(50);
 console.log('script-hints.mjs OK');
 process.exit(0);
+
+// ---------- 6. image import steering (0.15.4) ----------
+{
+  assert.equal(H.imageHint('await fetch("http://localhost/a.png")', 'Failed to fetch'), H.IMAGE_NETWORK_HINT);
+  assert.equal(H.imageHint('await figma.createImageAsync("https://x/y.png")', 'Unable to create image'), H.IMAGE_NETWORK_HINT);
+  assert.equal(H.imageHint('await fetch("http://x")', ''), undefined, 'no hint without an error');
+  assert.equal(H.imageHint('figma.createImage(b64("' + 'A'.repeat(60000) + '"))', ''), H.IMAGE_BIG_HINT);
+  assert.equal(H.imageHint('figma.createImage(small)', ''), undefined);
+  assert.ok(H.IMAGE_NETWORK_HINT.includes('upload_image_from_path') && H.IMAGE_NETWORK_HINT.includes('assets'));
+  const ins = H.preferParagraph();
+  assert.ok(ins.includes('grip_capabilities with no arguments') && ins.includes('upload_image_from_path'), 'instructions name the categories and the image path');
+  const skill2 = readFileSync(new URL('../../../skills/grip/SKILL.md', import.meta.url), 'utf8');
+  assert.ok(skill2.includes('upload_image_from_path') && skill2.includes('grip_capabilities'));
+  assert.ok(TOOLS.find((t) => t.name === 'create_node').description.includes('upload_image_from_path'));
+}

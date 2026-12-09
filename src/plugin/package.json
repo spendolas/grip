@@ -1,6 +1,6 @@
 {
   "name": "grip-plugin",
-  "version": "0.15.3",
+  "version": "0.15.4",
   "private": true,
   "scripts": {
     "build": "node ../../scripts/gen-flavour.mjs && tsc && node ../../scripts/build-shell.mjs",
