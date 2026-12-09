@@ -447,8 +447,8 @@ export const TOOLS: ToolDef[] = [
     name: 'grip_capabilities',
     category: 'meta',
     description:
-      "List grip's tool categories and which are loaded in THIS agent's scope. Use it to discover tools that aren't injected: a category shows loaded:false when it's out of scope — load it with grip_load_tools.",
-    schema: z.object({ tool: z.string().optional() }),
+      "List tool categories and which are loaded in THIS scope (loaded:false: grip_load_tools). {need:'what you want to do'} returns matching tools and loads their category.",
+    schema: z.object({ tool: z.string().optional(), need: z.string().optional() }),
   },
   {
     name: 'grip_load_tools',

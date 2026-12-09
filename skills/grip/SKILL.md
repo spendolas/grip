@@ -21,13 +21,13 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | Replace text | `replace_text` | one bounded call, loads fonts itself |
 | Styles, variables, selection, plugin data, export | `get_styles`, `get_variables`, `get_selection`, `get_plugin_data`, `export_node` | no script round trip |
 | Audit a file or subtree | `get_audit` | yields, never freezes |
-| Put a local image or file into Figma | `grip_load_tools {categories:['assets']}`, then `upload_image_from_path` (returns `imageHash`), then set it as an IMAGE fill via `create_node` props or `run_script` | one call; `fetch` and `createImageAsync(url)` fail in the sandbox ("Failed to fetch", also for localhost) |
+| Put a local image or file into Figma | `grip_load_tools {categories:['assets']}`, then `upload_image_from_path` (returns `imageHash`), then set it as an IMAGE fill via `create_node` props or `run_script` (inside `run_script`, `importImage('/abs/path.png')` with a literal path is replaced by the hash before the script runs) | one call; `fetch` and `createImageAsync(url)` fail in the sandbox ("Failed to fetch", also for localhost) |
 
 Start with `get_page_context` (which file and page, cheap). For a big frame read `detail:'lean'` first, then read what you need in full. A result with `truncated:true` was cut at the size cap; its stubs carry ids to read next. With several files open, pin one with `set_active_file` or aim a call with `on_file`.
 
 ## Not every tool is loaded
 
-Only the core categories are loaded by default. Call `grip_capabilities` with no arguments to list ALL categories, loaded or not (assets, vector, library, storage, misc ...), and `grip_load_tools {categories:[...]}` to load one. Check there before concluding a tool does not exist or reaching for `run_script`. `upload_image_from_path` only reads from the home and temp folders, not `~/Library`; the plugin sandbox has no network.
+**State what you need up front:** call `grip_capabilities {need:"upload a local image, fix auto-layout"}` (plain words, any combination) before choosing tools or writing a `run_script`. Grip returns the matching tools with usage hints and loads the categories they need. Only the core categories are loaded by default. Call `grip_capabilities` with no arguments to list ALL categories, loaded or not (assets, vector, library, storage, misc ...), and `grip_load_tools {categories:[...]}` to load one. Check there before concluding a tool does not exist or reaching for `run_script`. `upload_image_from_path` only reads from the home and temp folders, not `~/Library`; the plugin sandbox has no network.
 
 ## When run_script IS right
 

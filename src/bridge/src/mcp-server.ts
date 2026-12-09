@@ -16,6 +16,7 @@ import {
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
 import { SnapshotStore, snapshotTool, type SnapshotArgs } from './snapshot.js';
+import { categoryIndexLine, matchNeed } from './intent.js';
 import { imageHint, scriptHint, classifyScript, heavyWalk, HEAVY_WALK_WARNING, recordScriptCall, measureScripts, preferParagraph, type MeasureArgs } from './script-hints.js';
 import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
@@ -292,6 +293,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
   // so nothing connected the request to this server. This states the mapping
   // plainly, and the distinction it draws is factual: Grip is a live link to
   // the open canvas, REST integrations read published file data.
+  const indexLine = categoryIndexLine(resolveToolScope(session.toolScopeSpec));
   const server = new Server(
     { name: FLAVOUR.mcpName, version: BRIDGE_VERSION },
     {
@@ -307,7 +309,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         'Start with get_page_context (cheap: which file and page, how many nodes selected). ' +
         'If it reports no plugin connected, the user needs to run the Grip plugin in Figma — ' +
         'say so rather than reporting that you have no Figma access.\n\n' +
-        preferParagraph() + '\n\n' +
+        preferParagraph() + (indexLine ? ' ' + indexLine : '') + '\n\n' +
         'Reads cost time and context, and a node read returns every field by default. For a big frame ' +
         'start with detail:"lean" (names and structure) or "standard" on get_node/get_nodes/get_page/' +
         'get_selection, then read the nodes you need in full. A result with truncated:true was cut at ' +
@@ -466,6 +468,30 @@ export function createSession(bridge: PluginBridge): LiveSession {
     if (FILE_ARG_TOOLS.has(name) && typeof args.file === 'string' && args.file.trim()) {
       const { file, ...rest } = args;
       return withFile(file as string, () => handleCall(name, rest));
+    }
+
+    // importImage('/abs/path.png') inside run_script: the plugin cannot read files or the network, so the
+    // bridge reads each literal path (same rules as upload_image_from_path), uploads it, and replaces the
+    // call with the imageHash string before the script runs.
+    if (name === 'run_script' && typeof args.code === 'string' && /\bimportImage\s*\(/.test(args.code)) {
+      const re = /\bimportImage\s*\(\s*(['"`])((?:(?!\1)[^\\\n])+)\1\s*\)/g;
+      const paths = new Set<string>();
+      let code = args.code;
+      for (const m of code.matchAll(re)) paths.add(m[2]!);
+      const hashes = new Map<string, string>();
+      for (const path of paths) {
+        const checked = await checkImageRead(path);
+        if (!checked.ok) return errorResult(`importImage('${path}'): ${checked.error}`);
+        try {
+          const up: any = await bridge.request('upload_image', { base64: checked.bytes!.toString('base64') }, session);
+          const hash = up?.imageHash ?? up?.hash;
+          if (typeof hash !== 'string') return errorResult(`importImage('${path}'): the plugin returned no imageHash`);
+          hashes.set(path, hash);
+        } catch (err) { return errorResult(`importImage('${path}'): ${(err as Error).message}`); }
+      }
+      code = code.replace(re, (_m, _q, path: string) => JSON.stringify(hashes.get(path)));
+      if (/\bimportImage\s*\(/.test(code)) return errorResult("importImage needs a string-literal absolute path, e.g. importImage('/abs/path/icon.png'). It is replaced by the imageHash before the script runs, so a variable cannot be used; for a path only known at run time call upload_image_from_path (grip_load_tools {categories:['assets']}) and paste the hash in.");
+      args = { ...args, code };
     }
 
     const parsed = def.schema.safeParse(args);
@@ -709,6 +735,29 @@ export function createSession(bridge: PluginBridge): LiveSession {
     if (name === 'grip_capabilities') {
       const scope = resolveToolScope(session.toolScopeSpec);
       const wanted = (args && typeof args.tool === 'string') ? args.tool : null;
+      const need = (args && typeof args.need === 'string') ? args.need.trim() : '';
+      if (need) {
+        const r = matchNeed(need, scope);
+        let loadNote = 'Everything needed is already loaded.';
+        if (r.load.length) {
+          const m = mergeToolScope(session.toolScopeSpec, r.load);
+          if (m.ok) {
+            session.toolScopeSpec = m.spec;
+            if (m.added.length) {
+              setTimeout(() => { server.sendToolListChanged().catch(() => {}); }, 0);
+              loadNote = `Loaded ${r.load.join(', ')} (${m.added.length} tools); they appear on your next turn. Until then reach them through run_script.`;
+            }
+          } else {
+            loadNote = `Could not load ${r.load.join(', ')}: ${m.error}`;
+          }
+        }
+        return okResult({
+          scope: session.toolScopeSpec ?? 'core (default)',
+          needs: r.matches,
+          load: loadNote,
+          ...(r.matches.some((x) => !x.matched) ? { unmatched: 'Nothing matched for some parts. Call grip_capabilities with no arguments to browse every category, or do it with run_script.' } : {}),
+        });
+      }
       if (wanted) {
         const d = toolDetail(wanted);
         if (!d) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', error: `no such tool: ${wanted}` });

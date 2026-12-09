@@ -126,7 +126,7 @@ export function scriptHint(code: string, ms: number, shown: Record<string, numbe
 export function preferParagraph(): string {
   return 'Prefer the dedicated tools over run_script (faster, fewer tokens, no risk to Figma\'s single thread): ' +
     PREFER_TABLE.map((r) => `${r.want} → ${r.call}`).join('; ') + '. ' +
-    'Only core tool categories are loaded by default: call grip_capabilities with no arguments to list every category (assets, vector, library, storage, misc...), and grip_load_tools {categories:[...]} to load one. ' +
+    'Only core tool categories are loaded by default: state what you need up front with grip_capabilities {need:"upload a local image, fix auto-layout"} (any combination, plain words): it returns the matching tools with usage hints and loads their category. grip_capabilities with no arguments lists every category; grip_load_tools {categories:[...]} loads one. ' +
     'run_script is right for ' + RUN_SCRIPT_RIGHT.join('; ') + '. Grip adds a one-line hint to a run_script result when a dedicated call would have done it. ' +
     `There is a Grip skill named "${SKILL_NAME}": invoke it (Skill tool) before your first Grip action in Figma, and before writing any run_script. It is the full table with measured costs. If your own rules say to invoke other skills first, this one comes with them.`;
 }

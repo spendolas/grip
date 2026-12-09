@@ -181,9 +181,6 @@ assert.strictEqual(mt.records.calls, 7);
 
 ws.close();
 await sleep(50);
-console.log('script-hints.mjs OK');
-process.exit(0);
-
 // ---------- 6. image import steering (0.15.4) ----------
 {
   assert.equal(H.imageHint('await fetch("http://localhost/a.png")', 'Failed to fetch'), H.IMAGE_NETWORK_HINT);
@@ -198,3 +195,6 @@ process.exit(0);
   assert.ok(skill2.includes('upload_image_from_path') && skill2.includes('grip_capabilities'));
   assert.ok(TOOLS.find((t) => t.name === 'create_node').description.includes('upload_image_from_path'));
 }
+
+console.log('script-hints.mjs OK');
+process.exit(0);
