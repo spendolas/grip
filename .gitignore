@@ -23,4 +23,5 @@ src/bridge/dist/
 # Generated flavour constants (scripts/gen-flavour.mjs); never committed
 src/bridge/src/flavour.gen.ts
 src/plugin/flavour.gen.ts
+src/bridge/src/runtime-pins.gen.ts
 /build/

@@ -2,7 +2,7 @@
 // file / grip_health) and ws-server.ts (welcome frame + plugin-mismatch warning)
 // so they can never drift. Keep in lockstep with bridge/package.json + the
 // plugin's PLUGIN_VERSION on a release bump.
-export const BRIDGE_VERSION = '0.15.5';
+export const BRIDGE_VERSION = '0.16.0';
 
 // The OLDEST Figma plugin version this bridge supports. The published plugin is
 // updated through Figma, not by the bridge's self-updater, so an installed
@@ -24,7 +24,7 @@ export const MIN_PLUGIN_VERSION = '0.6.0';
 // set; the bundle is built for it). It travels in compat.json (`minNode`), so the updater never
 // installs a release the running Node cannot start, and says to upgrade Node first instead.
 // Raising it is a normal release: bump it here, the packager copies it into compat.json.
-export const MIN_NODE_MAJOR = 22;
+export const MIN_NODE_MAJOR = 20;
 
 // The wire protocol, as one integer that only goes up when the bridge <-> plugin
 // contract changes in a way the other side must know about (versions alone cannot

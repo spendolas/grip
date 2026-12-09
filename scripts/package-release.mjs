@@ -46,11 +46,12 @@
 // Asset names are shared with scripts/release-gate.mjs (REQUIRED_ASSETS) and
 // src/bridge/src/update.ts; scripts/package-release.test.mjs keeps them in step.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flavourFile } from './gen-flavour.mjs';
+import { bootstrapPs1, bootstrapSh } from './runtime-bootstrap.mjs';
 
 export class PackageError extends Error {}
 
@@ -150,6 +151,18 @@ function readPayload(root, version) {
   return buf;
 }
 // ---- payload loader end ----
+
+// The bootstrap scripts that fetch the pinned Node runtime on a machine without Node (scripts/runtime-bootstrap.mjs),
+// built from flavour/runtime-pins.json. A flavour without that file ships none.
+function bootstrapEntries(root) {
+  const f = join(root, 'flavour', 'runtime-pins.json');
+  if (!existsSync(f)) return [];
+  const pins = JSON.parse(readFileSync(f, 'utf8'));
+  return [
+    { name: 'grip/bootstrap-runtime.sh', data: Buffer.from(bootstrapSh(pins)), mode: 0o755 },
+    { name: 'grip/bootstrap-runtime.ps1', data: Buffer.from(bootstrapPs1(pins)) },
+  ];
+}
 
 // compat.json content: never hand-edited, always derived from types.ts and the flavour file.
 export function buildCompat(root, version) {
@@ -318,6 +331,7 @@ export function packageRelease({ root, out }) {
     { name: 'grip/THIRD-PARTY-NOTICES.txt', data: src.notices },
     { name: 'grip/skills/grip/SKILL.md', data: src.skill },
     ...(payload ? [{ name: 'grip/figma-plugin/payload.json', data: payload }] : []),
+    ...bootstrapEntries(root),
   ]);
 
   const assets = {

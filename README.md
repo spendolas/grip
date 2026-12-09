@@ -26,7 +26,7 @@ One bridge serves many agents and many Figma windows at once.
 
 ## Prerequisites
 
-- **Node.js 22 or newer**, the current LTS (24) is best (`node --version`). The bridge is one self-contained file, no npm and no dependencies.
+- **No Node.js needed.** Grip brings its own: the installer puts the official Node.js (a pinned, checksum- and signature-verified copy, about 50 MB to download) in `~/.grip/runtime`, and it stays current with each Grip release. The bridge itself is one self-contained file, no npm and no dependencies.
 - **Figma**: Figma Desktop (macOS and Windows). Importing a plugin from a manifest is a desktop-only feature: Figma in the browser cannot run development plugins, and Figma has no Linux desktop app, so Linux is not supported.
 - An MCP agent that can run shell commands, such as the Claude desktop app, Claude Code, Cursor or Codex.
 - Nothing else. No git, no build tools.
@@ -57,13 +57,7 @@ Before you begin, read these rules. They apply to every step below.
 
 ### What to do
 
-1. **Check prerequisites.** Run this and report the result to the user before proceeding:
-
-   ```bash
-   node --version
-   ```
-
-   It must print `v22` or higher. If `node` is missing or older than 22, STOP. Tell the user to install the current LTS from https://nodejs.org and come back. Also ask them to confirm they have Figma (Figma Desktop; the browser version cannot run development plugins). Do not proceed until both are in place.
+1. **Check prerequisites.** Ask the user to confirm they have Figma Desktop (macOS or Windows; the browser version cannot run development plugins). Node.js is NOT needed: the installer brings its own. Do not proceed until Figma Desktop is confirmed.
 
 2. **Check for an existing install.** Look for `~/.grip/grip-bridge.mjs` (Windows: `$env:USERPROFILE\.grip\grip-bridge.mjs`):
 
@@ -143,15 +137,21 @@ Before you begin, read these rules. They apply to every step below.
    ```
 
    ```bash
-   # macOS / Linux: always-on service (recommended default)
+   # macOS: first put Grip's own Node.js in place (nothing is needed on the machine; prints runtime:installed or runtime:current)
    DL="<download folder step 4 printed>"
-   node "$DL/extract/grip/bridge/install.mjs" --http
+   bash "$DL/extract/grip/bootstrap-runtime.sh"
    ```
 
    ```bash
-   # macOS / Linux: only if the user chose on demand
+   # macOS: always-on service (recommended default)
    DL="<download folder step 4 printed>"
-   node "$DL/extract/grip/bridge/install.mjs"
+   "$HOME/.grip/runtime/node" "$DL/extract/grip/bridge/install.mjs" --http
+   ```
+
+   ```bash
+   # macOS: only if the user chose on demand
+   DL="<download folder step 4 printed>"
+   "$HOME/.grip/runtime/node" "$DL/extract/grip/bridge/install.mjs"
    ```
 
    ```powershell
@@ -161,20 +161,26 @@ Before you begin, read these rules. They apply to every step below.
    ```
 
    ```powershell
+   # Windows (PowerShell): first put Grip's own Node.js in place (prints runtime:installed or runtime:current)
+   $dl = "<download folder step 4 printed>"
+   powershell -NoProfile -ExecutionPolicy Bypass -File "$dl\extract\grip\bootstrap-runtime.ps1"
+   ```
+
+   ```powershell
    # Windows (PowerShell): always-on service (recommended default)
    $dl = "<download folder step 4 printed>"
-   node "$dl\extract\grip\bridge\install.mjs" --http
+   & "$env:USERPROFILE\.grip\runtime\node.exe" "$dl\extract\grip\bridge\install.mjs" --http
    ```
 
    ```powershell
    # Windows (PowerShell): only if the user chose on demand
    $dl = "<download folder step 4 printed>"
-   node "$dl\extract\grip\bridge\install.mjs"
+   & "$env:USERPROFILE\.grip\runtime\node.exe" "$dl\extract\grip\bridge\install.mjs"
    ```
 
    `--http` installs the always-on service for this platform, starts it now, and registers Grip over HTTP (`http://127.0.0.1:7778/mcp`) instead of stdio. Without it Grip is registered as a stdio command and starts on the first call. Either way the installer does the whole thing; you do not start anything by hand.
 
-   **Which client are you? This is your decision.** Grip is a standard MCP server, so any MCP client can use it. By default the installer registers Grip with Claude: it runs `claude mcp add` when the Claude Code CLI exists, otherwise it writes the server entry into `~/.claude.json`. If you are Claude Code or the Claude desktop app, run the commands above as they are and tell the user that is what it did. If you are any other agent (Codex, Cursor, or another MCP client), add `--no-register` to the installer command: it installs the files and changes no agent config, then prints how to connect (HTTP address, stdio command, and example snippets). Register Grip in your own client from that output (or from `node "$DL/extract/grip/bridge/install.mjs" --print-config`), after showing the user exactly what you will write and where, and asking. The examples are starting points; your client's own docs win if the format differs.
+   **Which client are you? This is your decision.** Grip is a standard MCP server, so any MCP client can use it. By default the installer registers Grip with Claude: it runs `claude mcp add` when the Claude Code CLI exists, otherwise it writes the server entry into `~/.claude.json`. If you are Claude Code or the Claude desktop app, run the commands above as they are and tell the user that is what it did. If you are any other agent (Codex, Cursor, or another MCP client), add `--no-register` to the installer command: it installs the files and changes no agent config, then prints how to connect (HTTP address, stdio command, and example snippets). Register Grip in your own client from that output (or from `"$HOME/.grip/runtime/node" "$DL/extract/grip/bridge/install.mjs" --print-config`), after showing the user exactly what you will write and where, and asking. The examples are starting points; your client's own docs win if the format differs.
 
    The installer prints what it did. It ends with `Done. Grip <version> installed.` If it prints an error, stop and report it. If Claude Code's permission check blocks the installer, show the user the exact command from the block above and ask them to run it in a terminal and reply when it is done.
 
@@ -185,14 +191,14 @@ Before you begin, read these rules. They apply to every step below.
    Wait for them to confirm. **Do not open the pairing window before they have.** The installer does not open one; it opens only when you run this, so it cannot run out while the user is still importing:
 
    ```bash
-   node "$HOME/.grip/grip-bridge.mjs" pair --wait
+   "$HOME/.grip/runtime/node" "$HOME/.grip/grip-bridge.mjs" pair --wait
    ```
 
    ```powershell
-   node "$env:USERPROFILE\.grip\grip-bridge.mjs" pair --wait
+   & "$env:USERPROFILE\.grip\runtime\node.exe" "$env:USERPROFILE\.grip\grip-bridge.mjs" pair --wait
    ```
 
-   It opens a five minute window, waits until the plugin has paired, and prints `Paired.` If it prints that nothing paired, check the plugin is still open and the bridge is running (on-demand installs: the bridge starts with the first agent call, so `node ~/.grip/grip-bridge.mjs --daemon &` first), then run it again. Tell the user to click the plugin strip if it has not turned green about ten seconds after pairing.
+   It opens a five minute window, waits until the plugin has paired, and prints `Paired.` If it prints that nothing paired, check the plugin is still open and the bridge is running (on-demand installs: the bridge starts with the first agent call, so run `~/.grip/runtime/node ~/.grip/grip-bridge.mjs --daemon &` first), then run it again. Tell the user to click the plugin strip if it has not turned green about ten seconds after pairing.
 
 8. **Check that the download is gone.** The installer removes the extracted package, the archive and the checksum list itself and prints a Footprint section saying what it kept (the bridge, the plugin files and the Grip skill) and what it removed. If it says it left something in place, or the download folder step 4 printed still exists, delete it as its own command (replace `<download folder step 4 printed>`), and also the folder of any failed attempt. Pass `--keep-download` to the installer to keep the files instead.
 
@@ -230,9 +236,9 @@ CHANGELOG.md      what changed in each release (also the release notes)
 
 ## Pairing
 
-A fresh install makes pairing required but opens no window by itself. Import the plugin in Figma (Plugins → Development → Import plugin from manifest…, the installer prints the path, copies it to your clipboard and selects the file), run it, then press Enter in the installer (or run `node ~/.grip/grip-bridge.mjs pair --wait`): that opens a 5 minute window and waits until the plugin has paired. They share a secret, stored in the plugin's own storage and in `~/.grip/pairing.json` (owner-only). After that the bridge only accepts a plugin that proves it has the secret, and the plugin only talks to a bridge that proves it too, so a web page or another program on the machine cannot pose as either. Nothing else to do on the normal path. (An install that predates pairing keeps the old behaviour, where the first updated plugin that connects pairs itself, until you run `pair --require`.)
+A fresh install makes pairing required but opens no window by itself. Import the plugin in Figma (Plugins → Development → Import plugin from manifest…, the installer prints the path, copies it to your clipboard and selects the file), run it, then press Enter in the installer (or run `~/.grip/runtime/node ~/.grip/grip-bridge.mjs pair --wait`): that opens a 5 minute window and waits until the plugin has paired. They share a secret, stored in the plugin's own storage and in `~/.grip/pairing.json` (owner-only). After that the bridge only accepts a plugin that proves it has the secret, and the plugin only talks to a bridge that proves it too, so a web page or another program on the machine cannot pose as either. Nothing else to do on the normal path. (An install that predates pairing keeps the old behaviour, where the first updated plugin that connects pairs itself, until you run `pair --require`.)
 
-To pair a second plugin install (another Figma profile) or start over: `node ~/.grip/grip-bridge.mjs pair --wait` opens a five minute window and waits for the plugin (plain `pair` opens a two minute window and returns); `pair --status` shows the state, `pair --reset` forgets every pairing, `pair --close` closes the window, `pair --require` / `pair --auto` switch between needing a window and letting the first plugin pair itself. A yellow strip with the tooltip "Not paired" means exactly this. `GRIP_PAIRING=off` disables pairing; `GRIP_PAIRING=required` makes every pairing need a window.
+To pair a second plugin install (another Figma profile) or start over: `~/.grip/runtime/node ~/.grip/grip-bridge.mjs pair --wait` opens a five minute window and waits for the plugin (plain `pair` opens a two minute window and returns); `pair --status` shows the state, `pair --reset` forgets every pairing, `pair --close` closes the window, `pair --require` / `pair --auto` switch between needing a window and letting the first plugin pair itself. A yellow strip with the tooltip "Not paired" means exactly this. `GRIP_PAIRING=off` disables pairing; `GRIP_PAIRING=required` makes every pairing need a window.
 
 ## Cold start
 
@@ -246,7 +252,7 @@ Grip never updates itself behind your back: **an update happens only when you sa
 
 1. **Click the plugin strip.** When a compatible update exists, the Grip plugin's status strip in Figma turns **purple and pulses** (grey = no bridge, green = connected, yellow = warning, red = error: purple is only ever an update). Hover it for a short "Update available" tooltip; **one click installs it.** While it installs the strip pulses faster and says "Updating…", goes grey for a second while the bridge restarts, then turns green again. If an install fails it flashes red once and goes back to purple (the tooltip then says "Update failed. Click to retry").
 2. **Ask your agent: "update Grip".** It calls `grip_update`, tells you what's new (the release notes) and installs only after you say yes. If your agent can ask you directly (MCP elicitation) Grip asks you itself and installs only if you accept; the agent saying "they said yes" is not enough there.
-3. **Manually.** `node ~/.grip/grip-bridge.mjs update` (asks first; `--yes` skips the question, `--check` only reports and shows the notes, `--rollback` puts the previous bridge back).
+3. **Manually.** `~/.grip/runtime/node ~/.grip/grip-bridge.mjs update` (asks first; `--yes` skips the question, `--check` only reports and shows the notes, `--rollback` puts the previous bridge back).
 4. **Developer installs (a git clone).** `git pull && npm run build && node bridge/install.mjs` (the bundles are not in git, so rebuild after pulling). An install made from a clone is never updated in place: the updater, the agent tool and the plugin all tell you to update the clone instead (the strip is not purple for a clone install). (`update --force` on the command line overrides that.)
 
 After an update the bridge restarts itself within a second (your agent may need one retry; agents on the HTTP transport may have to reconnect). The plugin you imported is refreshed too, wherever you imported it from (Figma keeps a list of imported plugins and Grip copies the three plugin files into that folder; Figma reloads the plugin by itself). If only your plugin is behind, the strip turns purple once to offer that refresh. The one exception is a git clone: Grip never writes into a checkout, so run `git pull && npm run build` there. A plugin installed from Figma Community updates through Figma.
@@ -263,7 +269,7 @@ After an update the bridge restarts itself within a second (your agent may need 
 
 **What that does and does not prove.** Releases are built by CI (GitHub Actions) from the tagged commit in this repository. Each release carries `SHA256SUMS.txt.sig`, an Ed25519 signature over `SHA256SUMS.txt` made in CI with a private key that is stored only as a repository secret. The bridge has the matching public key built in and trusts a release's checksum list (and so every file and `compat.json` it vouches for) only when that signature verifies, before it reads a single line of it. So an update cannot be installed just because someone controls the repository or the release page: they would also need the signing key. A release that is unsigned, or signed with another key, is reported as not offered and refused, and nothing overrides that, not even `--force`. What it does not cover: someone who holds the signing key or can change the key built into the bridge you already run (that needs a release signed by the old key); and a first install from the zip, where nothing is running yet to check the signature, so there you are trusting this repository (and GitHub) as much as when you `git pull`, with the checksum in step 5 catching corruption only.
 
-**Undo.** `node ~/.grip/grip-bridge.mjs update --rollback` puts the previous bridge back. Only the bridge goes back: the plugin files in `~/.grip/figma-plugin` stay at the new version.
+**Undo.** `~/.grip/runtime/node ~/.grip/grip-bridge.mjs update --rollback` puts the previous bridge back. Only the bridge goes back: the plugin files in `~/.grip/figma-plugin` stay at the new version.
 
 <details>
 <summary>Agent: read this when the user asks you to update Grip.</summary>

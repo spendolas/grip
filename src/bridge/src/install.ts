@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { detectInstallSource, gripHome, stopRunningDaemon, writeInstallRecord } from './update.js';
 import { INSTALL_WINDOW_MS, PairingStore, prepareInstall, waitForPairing } from './pairing.js';
 import { BRIDGE_VERSION, MIN_NODE_MAJOR } from './types.js';
+import { ensureRuntime, runtimeNodePath, runtimeState } from './runtime.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
 import { installSkillText } from './skill.js';
@@ -45,6 +46,9 @@ const noOpen = args.has('--no-open') || !!process.env.GRIP_NO_OPEN || !!process.
 const keepDownload = args.has('--keep-download') || !!process.env.GRIP_KEEP_DOWNLOAD;
 // Do not stop at the "plugin imported?" prompt (an interactive run only) and do not open a pairing window.
 const noWait = args.has('--no-wait') || !!process.env.GRIP_NO_OPEN;
+// Skip the private Node runtime and use the Node running this installer (a relocated GRIP_HOME, i.e. a test or a
+// custom setup, does so unless GRIP_RUNTIME=1 asks for the runtime).
+const useSystemNode = args.has('--system-node') || !!process.env.GRIP_NO_RUNTIME || !!process.env.GRIP_FAKE_PLATFORM || (!!process.env.GRIP_HOME && process.env.GRIP_RUNTIME !== '1');
 // --mcp-name <name> | --mcp-name=<name>: present means a value is required (a missing,
 // empty or flag-looking value is an error, never silently the default), trimmed, and
 // held to MCP_NAME_RE. The trimmed value is the one used everywhere after this.
@@ -86,6 +90,11 @@ const INSTALL_TYPE = detectInstallSource(HERE);
 const PLUGIN_DIR = join(GRIP_HOME, 'figma-plugin');
 const ENTRY = join(GRIP_HOME, 'grip-bridge.mjs');
 const HTTP_URL = liveIdentity().httpUrl;
+// The Node that the agent entry and the always-on launcher run: the private runtime once it is in place
+// (setupRuntime below), else the Node that runs this installer.
+let NODE_BIN = process.execPath;
+// How the commands we print name the Node to run (the full path once it is a private runtime; else plain `node`).
+const nodeCmd = () => (NODE_BIN !== process.execPath ? `"${NODE_BIN}"` : 'node');
 const HOME_LABEL = liveIdentity().homeLabel;
 const SERVICE_NAME = `${FLAVOUR.slug}-bridge`;
 
@@ -173,7 +182,7 @@ function preparePairing() {
     if (r === 'prepared') ok('pairing: required. The pairing window opens only after you say the plugin is imported (below), so it cannot run out early.');
     else if (r === 'kept') log('  · pairing: already set up, left as it was');
     else log('  · pairing: switched off (GRIP_PAIRING=off)');
-  } catch (err) { warn(`could not set up pairing (${(err as Error).message}); run \`node ${ENTRY} pair\` before opening the plugin`); }
+  } catch (err) { warn(`could not set up pairing (${(err as Error).message}); run \`${nodeCmd()} ${ENTRY} pair\` before opening the plugin`); }
 }
 
 function hasClaudeCli(): boolean {
@@ -183,7 +192,7 @@ function hasClaudeCli(): boolean {
 
 // The entry this install would write, and whether an existing one is already this install's
 // (either transport: switching --http on or off must not be refused).
-function oursTarget(): McpTarget { return wantHttp ? { url: HTTP_URL } : { command: process.execPath, args: [ENTRY] }; }
+function oursTarget(): McpTarget { return wantHttp ? { url: HTTP_URL } : { command: NODE_BIN, args: [ENTRY] }; }
 function isOurs(e: McpTarget): boolean { return e.url === HTTP_URL || (Array.isArray(e.args) && e.args.includes(ENTRY)); }
 
 // The file the Claude CLI uses: $CLAUDE_CONFIG_DIR/.claude.json when that is set, else ~/.claude.json.
@@ -212,7 +221,7 @@ function registerViaCli(name: string): boolean {
   try {
     const add = wantHttp
       ? ['mcp', 'add', '--transport', 'http', '-s', 'user', name, HTTP_URL]
-      : ['mcp', 'add', '-s', 'user', name, process.execPath, ENTRY];
+      : ['mcp', 'add', '-s', 'user', name, NODE_BIN, ENTRY];
     execFileSync('claude', add, { stdio: 'ignore' });
     return true;
   } catch { return false; }
@@ -230,7 +239,7 @@ function registerViaJson(name: string) {
   cfg.mcpServers ??= {};
   cfg.mcpServers[name] = wantHttp
     ? { type: 'http', url: HTTP_URL }
-    : { command: process.execPath, args: [ENTRY] };
+    : { command: NODE_BIN, args: [ENTRY] };
   writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
   ok(`wrote ${name} server to ${cfgPath}`);
 }
@@ -243,26 +252,26 @@ function connectionDetails(): string {
   return [
     'Connect Grip to your MCP client (any client works):',
     `  HTTP (recommended; needs the always-on daemon, install with --http):  ${HTTP_URL}`,
-    `  stdio (on demand, nothing stays running):                            ${process.execPath} ${ENTRY}`,
+    `  stdio (on demand, nothing stays running):                            ${NODE_BIN} ${ENTRY}`,
     '',
     'Examples (check your client\'s docs if its format differs):',
-    `  Claude Code:  claude mcp add -s user ${name} ` + process.execPath + ' ' + ENTRY,
+    `  Claude Code:  claude mcp add -s user ${name} ` + NODE_BIN + ' ' + ENTRY,
     '  Cursor (~/.cursor/mcp.json):',
-    '    ' + JSON.stringify({ mcpServers: { [name]: { command: process.execPath, args: [ENTRY] } } }),
+    '    ' + JSON.stringify({ mcpServers: { [name]: { command: NODE_BIN, args: [ENTRY] } } }),
     '  Codex (~/.codex/config.toml):',
     `    [mcp_servers.${name}]`,
-    '    command = ' + JSON.stringify(process.execPath),
+    '    command = ' + JSON.stringify(NODE_BIN),
     '    args = ' + stdioArgs,
   ].join('\n');
 }
 
 function registerMcp(name: string | null) {
   if (noRegister || name === null) {
-    step(2, 'Not registering (--no-register)');
+    step(3, 'Not registering (--no-register)');
     log(connectionDetails());
     return;
   }
-  step(2, `Registering with your agent (${wantHttp ? 'http' : 'stdio'})`);
+  step(3, `Registering with your agent (${wantHttp ? 'http' : 'stdio'})`);
   if (hasClaudeCli() && registerViaCli(name)) ok(`registered via 'claude mcp add'`);
   else {
     warn('claude CLI not found (or add failed) — writing config directly');
@@ -273,11 +282,11 @@ function registerMcp(name: string | null) {
 // --- always-on daemon, per platform (only with --http) ---------------------
 
 function installPersistentDaemon() {
-  step(3, `Installing always-on daemon (${PLAT})`);
+  step(4, `Installing always-on daemon (${PLAT})`);
   if (PLAT === 'darwin') return daemonMac();
   if (PLAT === 'win32') return daemonWindows();
   if (PLAT === 'linux') return daemonLinux();
-  warn(`no recipe for '${PLAT}'; start it yourself: node ${ENTRY} --daemon --persistent`);
+  warn(`no recipe for '${PLAT}'; start it yourself: ${nodeCmd()} ${ENTRY} --daemon --persistent`);
 }
 
 // macOS: a hidden Login Item .app whose executable IS the daemon. Built in
@@ -309,7 +318,7 @@ function daemonMac() {
     '#!/bin/bash',
     'trap \'kill "$CHILD" 2>/dev/null; exit 0\' TERM INT',
     'while true; do',
-    `  GRIP_SUPERVISED=1 "${process.execPath}" "${ENTRY}" --daemon --persistent &`,
+    `  GRIP_SUPERVISED=1 "${NODE_BIN}" "${ENTRY}" --daemon --persistent &`,
     '  CHILD=$!',
     '  wait "$CHILD"',
     '  sleep 5',
@@ -344,7 +353,7 @@ function daemonWindows() {
   const vbsPath = join(startup, `${FLAVOUR.daemonAppName.replace(/\s+/g, '')}.vbs`);
   writeFileSync(vbsPath,
     'Set s = CreateObject("WScript.Shell")\r\n' +
-    `s.Run """${process.execPath}"" ""${ENTRY}"" --daemon --persistent", 0, False\r\n`);
+    `s.Run """${NODE_BIN}"" ""${ENTRY}"" --daemon --persistent", 0, False\r\n`);
   ok(`startup launcher written → ${vbsPath}`);
   try {
     execFileSync('wscript', [vbsPath], { stdio: 'ignore' });
@@ -363,7 +372,7 @@ function daemonLinux() {
   writeFileSync(unitPath,
     `[Unit]\nDescription=${FLAVOUR.displayName} bridge daemon (Figma <-> MCP)\n\n` +
     '[Service]\n' +
-    `ExecStart=${process.execPath} ${ENTRY} --daemon --persistent\n` +
+    `ExecStart=${NODE_BIN} ${ENTRY} --daemon --persistent\n` +
     // Always (not on-failure): a self-update restarts the daemon with a clean exit.
     'Environment=GRIP_SUPERVISED=1\nRestart=always\nRestartSec=2\n\n' +
     '[Install]\nWantedBy=default.target\n');
@@ -374,13 +383,14 @@ function daemonLinux() {
     ok('service enabled and started');
     warn('to survive logout: loginctl enable-linger $USER');
   } catch {
-    warn(`systemctl unavailable; start it yourself: node ${ENTRY} --daemon --persistent &`);
+    warn(`systemctl unavailable; start it yourself: ${nodeCmd()} ${ENTRY} --daemon --persistent &`);
   }
 }
 
 // ---------------------------------------------------------------------------
 
 if (printConfig) {
+  if (!useSystemNode && runtimeState() === 'current') NODE_BIN = runtimeNodePath();
   log(connectionDetails());
   process.exit(0);
 }
@@ -422,10 +432,37 @@ function installSkill(): string {
   return installSkillText(readFileSync(src, 'utf8'), hasClaudeCli());
 }
 
+// Put the pinned private Node runtime in place (a one-time download of about 50 MB, checked against hashes
+// built into this installer) so Grip runs on its own Node whatever the machine has. Any failure falls back
+// to the Node running this installer, which is why the minimum Node version is still checked above.
+async function setupRuntime(): Promise<string> {
+  step(2, 'Node.js runtime');
+  if (useSystemNode) { log('  · using the Node that runs this installer (system Node requested)'); return process.execPath; }
+  let lastPct = -10;
+  try {
+    const r = await ensureRuntime({
+      log: (l) => log(`  · ${l}`),
+      onProgress: (done, total) => {
+        if (!total || !process.stdout.isTTY) return;
+        const pct = Math.floor((done / total) * 100);
+        if (pct >= lastPct + 10) { lastPct = pct; process.stdout.write(`\r  · ${pct}%   `); }
+      },
+    });
+    if (process.stdout.isTTY && lastPct >= 0) process.stdout.write('\n');
+    if (r === 'unsupported') { log('  · no bundled Node for this platform: using your Node'); return process.execPath; }
+    ok(r === 'current' ? 'Node.js runtime already in place' : `Node.js runtime installed → ${runtimeNodePath()}`);
+    return runtimeNodePath();
+  } catch (err) {
+    warn(`could not set up the bundled Node.js (${(err as Error).message}); using your Node ${process.versions.node} instead`);
+    return process.execPath;
+  }
+}
+
 // Decided before anything is written, so a refusal leaves the disk untouched.
 const mcpName = noRegister ? null : resolveMcpName();
 installBridge();
 const pluginInstalled = installPlugin();
+NODE_BIN = await setupRuntime();
 registerMcp(mcpName);
 const skillResult = installSkill();
 preparePairing();
@@ -491,16 +528,16 @@ if (interactive) {
   });
   if (!wantHttp) {
     // on demand mode: nothing is running yet, so start the bridge for the handshake (it exits on its own when idle)
-    try { const d = spawn(process.execPath, [ENTRY, '--daemon'], { detached: true, stdio: 'ignore' }); d.on('error', () => { /* reported by the pairing wait */ }); d.unref(); } catch { warn('could not start the bridge; start it with: node ' + ENTRY + ' --daemon'); }
+    try { const d = spawn(NODE_BIN, [ENTRY, '--daemon'], { detached: true, stdio: 'ignore' }); d.on('error', () => { /* reported by the pairing wait */ }); d.unref(); } catch { warn('could not start the bridge; start it with: node ' + ENTRY + ' --daemon'); }
   }
   log('     Pairing window open. Click the plugin strip if it does not pair within ~10 seconds.');
   let stopped = false;
   process.once('SIGINT', () => { stopped = true; });
   paired = await waitForPairing(new PairingStore(GRIP_HOME), INSTALL_WINDOW_MS, { stop: () => stopped });
   if (paired === 'paired') ok('paired. The strip turns \x1b[32mgreen\x1b[0m once it connects.');
-  else warn(`no plugin paired (${paired}). Open the plugin, then run: node ${ENTRY} pair --wait`);
+  else warn(`no plugin paired (${paired}). Open the plugin, then run: ${nodeCmd()} ${ENTRY} pair --wait`);
 } else {
-  log(`     Once the plugin is running, open the window: \x1b[1mnode ${ENTRY} pair --wait\x1b[0m`);
+  log(`     Once the plugin is running, open the window: \x1b[1m${nodeCmd()} ${ENTRY} pair --wait\x1b[0m`);
   log('     (it waits until the plugin has paired, up to 5 minutes).');
   log('');
   log('  \x1b[1mFor an agent running this installer:\x1b[0m do NOT open the pairing window yet. Walk the user through');
@@ -508,7 +545,7 @@ if (interactive) {
   log('  report whether it paired.');
 }
 log('     Then ask your agent to read your Figma selection.');
-log(`     Later (another Figma profile, or a reinstall): node ${ENTRY} pair --wait`);
+log(`     Later (another Figma profile, or a reinstall): ${nodeCmd()} ${ENTRY} pair --wait`);
 log();
 log(`Agent skill (a short tool guide for Claude): ${skillResult}`);
 log();
@@ -520,7 +557,7 @@ log();
 // only a folder that looks exactly like the release layout, made of plain files, never a link, never
 // anything holding other data; the folder holding the archive is only removed when it is left empty
 // and sits in the temp folder.
-const DOWNLOAD_ROOT_ENTRIES = new Set(['bridge', 'figma-plugin', 'skills', 'THIRD-PARTY-NOTICES.txt']);
+const DOWNLOAD_ROOT_ENTRIES = new Set(['bridge', 'figma-plugin', 'skills', 'THIRD-PARTY-NOTICES.txt', 'bootstrap-runtime.sh', 'bootstrap-runtime.ps1']);
 const DOWNLOAD_SIBLINGS = ['grip-install.zip', 'SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'compat.json'];
 
 // Only regular files (and plain folders) below `dir`, at most 4 levels. Anything else = not ours.
@@ -580,6 +617,7 @@ const cleanup = removeDownload();
 log('\x1b[1mFootprint\x1b[0m');
 log(`  Kept, in ${HOME_LABEL}:`);
 log(`    grip-bridge.mjs    the bridge (one file; the agent connects to it)`);
+if (NODE_BIN !== process.execPath || runtimeState() === 'current') log(`    runtime/           Node.js ${'' }(a private copy, about 120 MB on disk) that the bridge runs on, so no system Node is needed`);
 log(`    figma-plugin/      the plugin files; the manifest you import lives here`);
 log(`    install.json, pairing.json   install record and the pairing secret (owner-only)`);
 if (wantHttp) log(`  Kept, background service: a login item that keeps the bridge running (${PLAT === 'darwin' ? FLAVOUR.daemonAppName + '.app in ~/Applications' : PLAT === 'win32' ? 'a Startup entry' : 'a systemd user service'}).`);
@@ -594,7 +632,7 @@ if (INSTALL_TYPE === 'clone') {
   log('in your clone (the in-place updater never overwrites a clone install).');
 } else {
   log('Updating later: ask your agent to "update Grip", click the plugin strip when it');
-  log(`turns purple, or run: node ${ENTRY} update`);
+  log(`turns purple, or run: ${nodeCmd()} ${ENTRY} update`);
 }
 log();
 if (!wantHttp) {

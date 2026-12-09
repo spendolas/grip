@@ -38,7 +38,7 @@ for (const t of targets) {
     outfile: t.out,
     bundle: true,
     platform: 'node',
-    target: 'node22',
+    target: 'node20',
     format: 'esm',
     banner: { js: banner },
     logLevel: 'warning',

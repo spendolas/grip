@@ -21,6 +21,7 @@ import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
 import { PairingStore } from './pairing.js';
 import { IDENTITY } from './identity.js';
 import { createForeignGuardFromFlavour, setForeignGuard, wireForeignToBridge } from './foreign-guard.js';
+import { ensureRuntime, finishStagedSwap, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
 import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge } from './update.js';
 
 // `--selftest`: the self-updater runs a freshly downloaded bridge once with this
@@ -31,6 +32,24 @@ if (process.argv.includes('--selftest')) {
   process.stdout.write(`grip-bridge ${BRIDGE_VERSION} ok\n`, () => process.exit(0));
   // keep the rest of the module from running while the write flushes
   await new Promise<never>(() => {});
+}
+
+// Hand over to the private Node runtime (~/.grip/runtime) when it is there and this process runs on another
+// Node (an install that predates it, an agent entry pointing at the system node). The wrapper stays only as a
+// thin parent: same arguments, same stdio (the MCP stream of a shim passes straight through), signals
+// forwarded, the child's exit code returned, so launchers and supervisors see no difference.
+{
+  const rt = trampolineTarget();
+  if (rt) {
+    const { spawn: spawnChild } = await import('node:child_process');
+    const child = spawnChild(rt, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+      stdio: 'inherit', windowsHide: true, env: { ...process.env, GRIP_TRAMPOLINED: '1' },
+    });
+    for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });
+    child.on('error', () => process.exit(1));
+    child.on('exit', (code) => process.exit(code ?? 1));
+    await new Promise<never>(() => {});
+  }
 }
 
 const WS_PORT = IDENTITY.wsPort;
@@ -226,6 +245,18 @@ async function runDaemon(bridge: PluginBridge) {
   // <<< phase 2B
   startUpdateChecks();
   setRestartHook(() => restartDaemon(ipc, http, bridge), isManagedInstall());
+  // On a stale or missing private runtime (a fresh bridge that pins a newer Node, an install from before
+  // the runtime existed) fetch it in the background; a supervised daemon then restarts onto it.
+  if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
+    finishStagedSwap();   // a verified copy left staged by a swap that had to wait
+    if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
+    if (runtimeState() !== 'current') {
+      ensureRuntime({ log: (l) => process.stderr.write(`[grip] runtime: ${l}\n`) }).then((r) => {
+        if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
+        if (r === 'installed' && process.env.GRIP_SUPERVISED === '1' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) restartDaemon(ipc, http, bridge);
+      }).catch((e) => process.stderr.write(`[grip] runtime: not installed (${(e as Error).message}); staying on this Node\n`));
+    }
+  }
 
   // Status file — cheap external probe target. Future tooling can read
   // this instead of paying the MCP-handshake cost to check liveness.

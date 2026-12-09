@@ -131,11 +131,11 @@ test('compat.json: refuses a missing or nonsensical MIN_PLUGIN_VERSION', () => {
   assert.throws(() => packageRelease({ root: r, out: tmp('grip-pkg-') }), /newer than this release/);
   writeFileSync(t, orig.replace(/MIN_PLUGIN_VERSION = '[^']+'/, "MIN_PLUGIN_VERSION = 'soon'"));
   assert.throws(() => packageRelease({ root: r, out: tmp('grip-pkg-') }), /not major\.minor\.patch/);
-  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: readMinPluginVersion(ROOT), flavour: 'grip', protocol: 1, minPluginProtocol: 1, minNode: 22 });
+  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: readMinPluginVersion(ROOT), flavour: 'grip', protocol: 1, minPluginProtocol: 1, minNode: 20 });
 });
 
 test('compat.json: the flavour claim and the protocol integers are derived, and required', () => {
-  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: '0.6.0', flavour: 'grip', protocol: 1, minPluginProtocol: 1, minNode: 22 });
+  assert.deepEqual(JSON.parse(buildCompat(ROOT, '1.2.3')), { version: '1.2.3', minPlugin: '0.6.0', flavour: 'grip', protocol: 1, minPluginProtocol: 1, minNode: 20 });
   const r = scratchRoot();
   const t = join(r, 'src', 'bridge', 'src', 'types.ts');
   const orig = readFileSync(t, 'utf8');
@@ -180,6 +180,8 @@ test('grip-install.zip has the install layout, contents and modes', () => {
   const zip = readZip(readFileSync(join(out, 'grip-install.zip')));
   assert.deepEqual(Object.keys(zip), [
     'grip/THIRD-PARTY-NOTICES.txt',
+    'grip/bootstrap-runtime.ps1',
+    'grip/bootstrap-runtime.sh',
     'grip/bridge/grip-bridge.mjs',
     'grip/bridge/install.mjs',
     'grip/figma-plugin/code.js',
@@ -197,6 +199,15 @@ test('grip-install.zip has the install layout, contents and modes', () => {
     'grip/skills/grip/SKILL.md': 'skills/grip/SKILL.md',
   };
   for (const [name, src] of Object.entries(want)) assert.ok(zip[name].data.equals(readFileSync(join(ROOT, src))), name);
+  // the bootstrap scripts carry the pins of flavour/runtime-pins.json and are executable where it matters
+  const pins = JSON.parse(readFileSync(join(ROOT, 'flavour', 'runtime-pins.json'), 'utf8')).node;
+  assert.equal(zip['grip/bootstrap-runtime.sh'].mode, 0o755);
+  const sh = zip['grip/bootstrap-runtime.sh'].data.toString('utf8'), ps = zip['grip/bootstrap-runtime.ps1'].data.toString('utf8');
+  for (const k of ['darwin-x64', 'darwin-arm64']) assert.ok(sh.includes(pins.platforms[k].archiveSha256) && sh.includes(pins.platforms[k].binarySha256), `sh pins ${k}`);
+  assert.ok(ps.includes(pins.platforms['win-x64'].archiveSha256) && ps.includes(pins.platforms['win-x64'].binarySha256), 'ps1 pins');
+  assert.ok(sh.includes(pins.version) && ps.includes(pins.version));
+  { const f = join(tmp('grip-sh-'), 'b.sh'); writeFileSync(f, sh);
+    if (process.platform !== 'win32') assert.equal(spawnSync('bash', ['-n', f]).status, 0, 'bootstrap-runtime.sh is valid shell'); }
   assert.equal(zip['grip/bridge/install.mjs'].mode, 0o755);
   assert.equal(zip['grip/bridge/grip-bridge.mjs'].mode, 0o755);
   assert.equal(zip['grip/figma-plugin/manifest.json'].mode, 0o644);
@@ -228,7 +239,7 @@ test('an extracted zip is what the installer expects (release layout)', () => {
   const zip = readZip(readFileSync(join(out, 'grip-install.zip')));
   const names = Object.keys(zip);
   assert.ok(names.includes('grip/figma-plugin/manifest.json'));
-  assert.ok(names.every((n) => n.startsWith('grip/bridge/') || n.startsWith('grip/figma-plugin/') || n.startsWith('grip/skills/') || n === 'grip/THIRD-PARTY-NOTICES.txt'));
+  assert.ok(names.every((n) => n.startsWith('grip/bridge/') || n.startsWith('grip/figma-plugin/') || n.startsWith('grip/skills/') || n === 'grip/THIRD-PARTY-NOTICES.txt' || /^grip\/bootstrap-runtime\.(sh|ps1)$/.test(n)));
 });
 
 test('asset names agree with the updater (src/bridge/dist/update.js)', async (t) => {

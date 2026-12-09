@@ -108,12 +108,12 @@
   <div class="card plain">
     <h2>What happens next</h2>
     <ol class="thread">
-      <li>Your agent downloads the latest release, checks its checksum, and installs the bridge into <code>~/.grip</code> (Windows: <code>%USERPROFILE%\.grip</code>). It asks whether the bridge should run in the background (recommended) or only on demand, registers Grip with your agent, and, if you use Claude, adds the Grip skill (a short tool guide) to <code>~/.claude/skills/grip</code>.</li>
+      <li>Your agent downloads the latest release, checks its checksum, and installs the bridge into <code>~/.grip</code> (Windows: <code>%USERPROFILE%\.grip</code>), together with its own copy of Node.js, so nothing else has to be installed on your machine. It asks whether the bridge should run in the background (recommended) or only on demand, registers Grip with your agent, and, if you use Claude, adds the Grip skill (a short tool guide) to <code>~/.claude/skills/grip</code>.</li>
       <li>You add the plugin to Figma. Your agent opens the folder and copies the path for you. In Figma Desktop open any file, then <b>Plugins → Development → Import plugin from manifest…</b> and choose <code>manifest.json</code> from <code>~/.grip/figma-plugin</code> (paste the path with <b>⌘⇧G</b> on a Mac, or <b>Ctrl+L</b> on Windows). Then run <b>Plugins → Development → Grip</b>.</li>
       <li>Tell your agent the plugin is running. Only then does it open a five minute pairing window, so nothing times out while you click around. The plugin pairs once and its strip turns green. (Updating an existing install keeps your pairing and your imported plugin: nothing to redo.)</li>
       <li>Everything downloaded for the install is removed. The bridge, the plugin files and the skill stay, and the installer lists them.</li>
     </ol>
-    <p class="note">Needs Node.js 22 or newer (the current LTS is best). The plugin is imported from a manifest, which only Figma Desktop can do (macOS and Windows). Figma in the browser cannot run development plugins, and Figma has no Linux desktop app, so Linux is not supported.</p>
+    <p class="note">No Node.js needed: Grip brings its own, checked against pinned hashes, into <code>~/.grip/runtime</code> (about 50 MB, downloaded once, kept current by updates). The plugin is imported from a manifest, which only Figma Desktop can do (macOS and Windows). Figma in the browser cannot run development plugins, and Figma has no Linux desktop app, so Linux is not supported.</p>
   </div>
 
 </div>
