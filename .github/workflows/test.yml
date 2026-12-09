@@ -49,3 +49,28 @@ jobs:
       - name: Full test suite
         if: runner.os != 'Windows'
         run: npm test
+
+      # Windows runs the whole suite too. Non-blocking until the first run shows what needs fixing.
+      - name: Full test suite (Windows, informational)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: npm test
+
+  # The real thing on a real Windows machine: the release zip, bootstrap-runtime.ps1 (download, hash, Authenticode),
+  # the installer on the bundled node.exe, the daemon over HTTP, hand-over from another Node, a stale runtime
+  # replaced under a running daemon. The fake-platform tests cannot see any of this.
+  windows-install:
+    name: windows install (real)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm run setup
+      - run: npm run build
+      - name: Install smoke on Windows
+        run: node src/bridge/test/win-real.mjs

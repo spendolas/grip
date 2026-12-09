@@ -231,7 +231,9 @@ export async function ensureRuntime(o: EnsureOptions = {}): Promise<'current' | 
       try { if (had && !existsSync(dir) && existsSync(old)) renameSync(old, dir); } catch { /* none */ }
       throw new RuntimeError(`the runtime is in use and could not be replaced now (${(e as Error).message}); it is staged and will be tried again`, 'swap');
     }
-    rmSync(old, { recursive: true, force: true });
+    // The new runtime is live. On Windows the old one may still be running (its folder moved, its exe locked),
+    // so removing it is best effort: recoverSwap / finishStagedSwap clear it on a later start.
+    try { rmSync(old, { recursive: true, force: true }); } catch { log('the previous runtime is still in use; it is removed on a later start'); }
     log(`Node.js ${p.node.version} installed in ${dir}`);
     return 'installed';
   } finally {
@@ -272,6 +274,7 @@ export function migrateLauncher(home = gripHome()): boolean {
 // A staged, fully verified runtime.new (left by a swap that had to wait) goes live when nothing holds the old one.
 export function finishStagedSwap(home = gripHome()): boolean {
   const dir = runtimeDir(home), staged = `${dir}.new`;
+  try { if (existsSync(dir)) rmSync(`${dir}.old`, { recursive: true, force: true }); } catch { /* still in use, next start */ }
   try {
     if (!existsSync(join(staged, 'VERSION'))) return false;
     const stamp = readFileSync(join(staged, 'VERSION'), 'utf8').trim();
