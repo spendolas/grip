@@ -200,11 +200,16 @@ bridge.close();
   rmSync(home, { recursive: true, force: true });
 }
 
+// Windows has no unix sockets: a named pipe there, as the daemon uses
+function ipcPath(dir, name) {
+  return process.platform === 'win32' ? `\\\\.\\pipe\\${name}-${process.pid}` : join(dir, `${name}.sock`);
+}
+
 // ---- 5b. IPC framing is linear and bounded
 {
   const { SocketTransport } = await import('../dist/socket-transport.js');
   const { createServer: srv, connect } = await import('node:net');
-  const path = join(tmpdir(), `grip-ipc-${process.pid}.sock`);
+  const path = ipcPath(tmpdir(), `grip-ipc-${process.pid}`);
   const got = []; const errs = [];
   const server = srv((sock) => { const t = new SocketTransport(sock); t.onmessage = (m) => got.push(m); t.onerror = (e) => errs.push(e.message); t.start(); });
   await new Promise((r) => server.listen(path, r));
@@ -257,7 +262,7 @@ bridge.close();
   const DIST = join(HERE, '..', 'dist', 'index.js');
   const work = mkdtempSync(join(tmpdir(), 'grip-daemon-'));
   const wsPort = await freePort(), httpPort = await freePort();
-  const env = { ...process.env, GRIP_HOME: join(work, 'home'), GRIP_WS_PORT: String(wsPort), GRIP_HTTP_PORT: String(httpPort), GRIP_IPC_PATH: join(work, 'ipc.sock'), GRIP_LOG_PATH: join(work, 'log.txt'), GRIP_STATUS_PATH: join(work, 'status.json'), GRIP_LOG_MAX_BYTES: '6000', GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', HOME: work };
+  const env = { ...process.env, GRIP_HOME: join(work, 'home'), GRIP_WS_PORT: String(wsPort), GRIP_HTTP_PORT: String(httpPort), GRIP_IPC_PATH: ipcPath(work, 'ipc'), GRIP_LOG_PATH: join(work, 'log.txt'), GRIP_STATUS_PATH: join(work, 'status.json'), GRIP_LOG_MAX_BYTES: '6000', GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', HOME: work, USERPROFILE: work };
   const d = spawn(process.execPath, [DIST, '--daemon'], { env, stdio: 'ignore' });
   try {
     await waitFor(() => existsSync(join(work, 'status.json')), 8000);
