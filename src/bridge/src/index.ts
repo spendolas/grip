@@ -21,7 +21,7 @@ import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
 import { PairingStore } from './pairing.js';
 import { IDENTITY } from './identity.js';
 import { createForeignGuardFromFlavour, setForeignGuard, wireForeignToBridge } from './foreign-guard.js';
-import { ensureRuntime, finishStagedSwap, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
+import { ensureRuntime, finishStagedSwap, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
 import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge } from './update.js';
 
 // `--selftest`: the self-updater runs a freshly downloaded bridge once with this
@@ -253,7 +253,7 @@ async function runDaemon(bridge: PluginBridge) {
     if (runtimeState() !== 'current') {
       ensureRuntime({ log: (l) => process.stderr.write(`[grip] runtime: ${l}\n`) }).then((r) => {
         if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
-        if (r === 'installed' && process.env.GRIP_SUPERVISED === '1' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) restartDaemon(ipc, http, bridge);
+        if (r === 'installed' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) restartDaemon(ipc, http, bridge);
       }).catch((e) => process.stderr.write(`[grip] runtime: not installed (${(e as Error).message}); staying on this Node\n`));
     }
   }
@@ -385,7 +385,7 @@ function restartDaemon(ipc: IpcServer, http: HttpServer, bridge: PluginBridge) {
   try { http.close(); } catch {}
   try { bridge.close(); } catch {}
   try { unlinkSync(STATUS_PATH); } catch {}
-  if (process.env.GRIP_SUPERVISED === '1') process.exit(0);
+  if (isSupervised()) process.exit(0);
   const self = fileURLToPath(import.meta.url);
   const child = spawn(process.execPath, [self, ...process.argv.slice(2)], {
     detached: true,

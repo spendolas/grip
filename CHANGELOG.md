@@ -2,6 +2,14 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.16.1
+
+**The daemon now moves onto the private Node after an update.** Updating from 0.15.x to 0.16.0 left the daemon on the system Node: the restart only happened for a supervised daemon (Login Item, systemd), and the runtime finished downloading after the new daemon had already started.
+
+- After the runtime is installed or refreshed, the daemon restarts onto it even when nothing supervises it: an unsupervised daemon spawns a detached replacement, which hands over to the runtime. A supervised one still exits and lets its supervisor start the new file.
+- Old Login Item launchers (written before 0.16.0, without the `GRIP_SUPERVISED=1` prefix) are rewritten on the next start, so the supervised restart path works for them too.
+- A daemon whose parent is the Login Item launcher (`Grip Daemon.app/Contents/MacOS/grip-daemon`) now counts as supervised.
+
 ## 0.16.0
 
 **Grip brings its own Node.js, and the first install is smoother.** Feedback from a second machine: the pairing window ran out while the plugin was still being found, the manifest was hard to locate, the install left downloads behind, and the plugin showed a clickable grey bar after updating. And nothing should have to be installed first.

@@ -24,7 +24,7 @@ import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readF
 import { get as httpsGet } from 'node:https';
 import { get as httpGet, type IncomingMessage } from 'node:http';
 import { basename, join } from 'node:path';
-import { gripHome } from './update.js';
+import { gripHome, processCommandLine } from './update.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { RUNTIME_PINS, type RuntimePins, type RuntimePlatform } from './runtime-pins.gen.js';
 
@@ -267,14 +267,26 @@ export function migrateLauncher(home = gripHome()): boolean {
     if (!existsSync(launcher)) return false;
     const text = readFileSync(launcher, 'utf8');
     const rt = runtimeNodePath(home);
-    const re = /GRIP_SUPERVISED=1 "([^"]+)" "([^"]+)" --daemon --persistent &/;
+    // Launchers written before the runtime lack the GRIP_SUPERVISED=1 prefix: accept both, always write it.
+    const re = /(?:GRIP_SUPERVISED=1 )?"([^"]+)" "([^"]+)" --daemon --persistent &/;
     const m = re.exec(text);
-    if (!m || m[1] === rt || !text.startsWith('#!/bin/bash')) return false;
+    if (!m || !text.startsWith('#!/bin/bash')) return false;
+    if (m[1] === rt && m[0].startsWith('GRIP_SUPERVISED=1 ')) return false;
     const tmp = `${launcher}.new-${process.pid}`;
     writeFileSync(tmp, text.replace(re, () => `GRIP_SUPERVISED=1 "${rt}" "${m[2]}" --daemon --persistent &`), { mode: 0o755 });
     renameSync(tmp, launcher);
     return true;
   } catch { return false; }
+}
+
+// True when something restarts this daemon after it exits: GRIP_SUPERVISED=1 (new launcher / systemd), or,
+// on macOS, a parent that is the Login Item launcher loop (a launcher written before the runtime existed
+// restarts it too, just without the env var; the restarted process then hands over to the runtime).
+export function isSupervised(): boolean {
+  if (process.env.GRIP_SUPERVISED === '1') return true;
+  if (process.platform !== 'darwin' || !process.ppid || process.ppid <= 1) return false;
+  const cmd = processCommandLine(process.ppid);
+  return !!cmd && cmd.includes(`${FLAVOUR.daemonAppName}.app/Contents/MacOS/grip-daemon`);
 }
 
 // A staged, fully verified runtime.new (left by a swap that had to wait) goes live when nothing holds the old one.

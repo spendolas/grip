@@ -124,7 +124,19 @@ if (process.platform === 'darwin') {
   assert.ok(statSync(launcher).mode & 0o100, 'still executable');
   assert.strictEqual(R.migrateLauncher(home), false, 'idempotent');
   assert.deepStrictEqual(readdirSync(dir), ['grip-daemon'], 'no temp file left');
+  // a launcher from before the runtime: no GRIP_SUPERVISED prefix (the 0.16.0 updater gap: it was never migrated)
+  writeFileSync(launcher, before.replace('GRIP_SUPERVISED=1 ', ''), { mode: 0o755 });
+  assert.strictEqual(R.migrateLauncher(home), true, 'an old launcher without GRIP_SUPERVISED is migrated');
+  assert.strictEqual(readFileSync(launcher, 'utf8'), after, 'and ends up identical to the current form');
   process.env.HOME = oldHome;
+}
+
+// isSupervised: the env var, else (macOS) a parent that is the login item launcher
+{
+  const prev = process.env.GRIP_SUPERVISED;
+  process.env.GRIP_SUPERVISED = '1'; assert.strictEqual(R.isSupervised(), true);
+  delete process.env.GRIP_SUPERVISED; assert.strictEqual(R.isSupervised(), false, 'a plain parent is not a supervisor');
+  if (prev !== undefined) process.env.GRIP_SUPERVISED = prev;
 }
 
 // unsupported platform: no pin, the system Node is used
