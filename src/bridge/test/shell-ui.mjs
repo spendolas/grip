@@ -8,13 +8,13 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createHmac, createPublicKey, generateKeyPairSync, webcrypto } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
-const { loadFlavour } = await import(join(repo, 'scripts', 'gen-flavour.mjs'));
-const { buildEnvelope, signEnvelope } = await import(join(repo, 'scripts', 'payload.mjs'));
-const { bundleVerifier, renderShellUi, ed25519RawKeys } = await import(join(repo, 'src', 'plugin', 'shell', 'assemble.mjs'));
+const { loadFlavour } = await import(pathToFileURL(join(repo, 'scripts', 'gen-flavour.mjs')).href);
+const { buildEnvelope, signEnvelope } = await import(pathToFileURL(join(repo, 'scripts', 'payload.mjs')).href);
+const { bundleVerifier, renderShellUi, ed25519RawKeys } = await import(pathToFileURL(join(repo, 'src', 'plugin', 'shell', 'assemble.mjs')).href);
 
 const acme = loadFlavour(join(here, 'fixtures', 'flavour-alt'));
 const template = readFileSync(join(repo, 'src', 'plugin', 'templates', 'ui.html'), 'utf8');
@@ -106,7 +106,7 @@ const page = pageFor([K]);
   assert.ok(!verifierJs.includes('</script'), 'cannot close the page script');
   const sandbox = vm.createContext({});
   vm.runInContext(verifierJs, sandbox);
-  const { signingMessage } = await import(join(repo, 'scripts', 'payload.mjs'));
+  const { signingMessage } = await import(pathToFileURL(join(repo, 'scripts', 'payload.mjs')).href);
   const check = (code) => vm.runInContext(`gripEdVerify(Uint8Array.from(${JSON.stringify([...Buffer.from(v.sigB64, 'base64')])}), Uint8Array.from(${JSON.stringify([...signingMessage(v.header, code, v.ui)])}), Uint8Array.from(${JSON.stringify([...Buffer.from(v.pubHex, 'hex')])}))`, sandbox);
   assert.equal(check(v.code), true, 'the committed vector verifies in the page verifier');
   assert.equal(check(v.code + ' '), false, 'a changed byte does not');
@@ -407,7 +407,7 @@ const page = pageFor([K]);
 
 // ---- H: a string with a lone surrogate is refused (it would be signed as U+FFFD but evaluated as written)
 {
-  const { signingMessage } = await import(join(repo, 'scripts', 'payload.mjs'));
+  const { signingMessage } = await import(pathToFileURL(join(repo, 'scripts', 'payload.mjs')).href);
   const { sign: nodeSign } = await import('node:crypto');
   const { createPrivateKey } = await import('node:crypto');
   const header = { shellProtocol: 1, flavour: 'acme', version: '1.0.0' };

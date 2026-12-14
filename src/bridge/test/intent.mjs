@@ -92,11 +92,16 @@ assert.match(again.load, /already loaded/);
 const img = join(home, 'a.png');
 writeFileSync(img, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
 seen.length = 0;
-const ok = await client.callTool({ name: 'run_script', arguments: { code: `const h = importImage('${img}'); return h` } });
+const ok = await client.callTool({ name: 'run_script', arguments: { code: `const h = importImage(${JSON.stringify(img)}); return h` } });   // escaped, as a Windows path must be
 assert.ok(!ok.isError, ok.content[0].text);
 const sent = seen.find((m) => m.method === 'run_script');
 assert.ok(sent && sent.params.code.includes('const h = "HASH123"; return h') && !/importImage/.test(sent.params.code), sent?.params.code);
 assert.ok(seen.some((m) => m.method === 'upload_image'));
+// an escaped quote in the literal is part of the file name
+const quoted = join(home, "it's.png");
+writeFileSync(quoted, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+const esc = await client.callTool({ name: 'run_script', arguments: { code: `return importImage('${quoted.replace(/[\\']/g, '\\$&')}')` } });
+assert.ok(!esc.isError, esc.content[0].text);
 const dyn = await client.callTool({ name: 'run_script', arguments: { code: 'return importImage(p)' } });
 assert.ok(dyn.isError && /string-literal absolute path/.test(dyn.content[0].text));
 const bad = await client.callTool({ name: 'run_script', arguments: { code: "return importImage('/etc/passwd')" } });

@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
-const { loadFlavour, renderTemplate } = await import(join(repo, 'scripts', 'gen-flavour.mjs'));
+const { loadFlavour, renderTemplate } = await import(pathToFileURL(join(repo, 'scripts', 'gen-flavour.mjs')).href);
 const acme = loadFlavour(join(here, 'fixtures', 'flavour-alt'));
 const source = renderTemplate('shell-code.js', readFileSync(join(repo, 'src', 'plugin', 'shell', 'shell-code.js'), 'utf8'), acme);
 assert.ok(!/__[A-Z][A-Z0-9_]*__/.test(source.replace(/__html__|__shell/g, '')), 'no placeholder is left in the shell code');

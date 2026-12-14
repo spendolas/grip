@@ -50,7 +50,8 @@ for (const [tool, args, want] of cases) {
 
 // ---------------------------------------------------------------- 2. end to end through a real shim
 const dir = mkdtempSync(join(tmpdir(), 'grip-shim-'));
-const sockPath = join(dir, 's.sock');
+// Windows has no unix sockets: a named pipe, as the daemon uses there
+const sockPath = process.platform === 'win32' ? `\\\\.\\pipe\\grip-shim-${process.pid}` : join(dir, 's.sock');
 const requests = [
   { id: 1, name: 'list_files', arguments: {} },
   { id: 2, name: 'grip_load_tools', arguments: { categories: ['all'] } },

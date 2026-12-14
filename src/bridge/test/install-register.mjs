@@ -97,7 +97,8 @@ const fresh = () => ({ home: mkdtempSync(join(tmpdir(), 'grip-reg-home-')), gh: 
   const cfg = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')).mcpServers;
   assert.ok(cfg['grip-alt'] && cfg.grip.url === 'http://127.0.0.1:1/mcp');
 }
-{ // the CLI path uses the chosen name
+// the fake `claude` is a shell script, which Windows cannot execute (the config-file path above covers Windows)
+if (process.platform !== 'win32') { // the CLI path uses the chosen name
   const { home, gh } = fresh();
   const bin = mkdtempSync(join(tmpdir(), 'grip-reg-bin-'));
   const logf = join(bin, 'calls.log');

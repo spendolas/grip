@@ -25,7 +25,7 @@ export function flavourBundler(flavourDir, tmp) {
   };
   async function bundle(entry) {
     const r = await build({
-      entryPoints: [join(bridgeDir, entry)],
+      entryPoints: [resolve(bridgeDir, entry)],   // entry may be absolute (on Windows temp is another drive)
       bundle: true, platform: 'node', target: 'node18', format: 'esm',
       write: false, logLevel: 'silent',
       plugins: [swapFlavour],

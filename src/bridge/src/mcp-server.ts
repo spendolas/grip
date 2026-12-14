@@ -474,13 +474,14 @@ export function createSession(bridge: PluginBridge): LiveSession {
     // bridge reads each literal path (same rules as upload_image_from_path), uploads it, and replaces the
     // call with the imageHash string before the script runs.
     if (name === 'run_script' && typeof args.code === 'string' && /\bimportImage\s*\(/.test(args.code)) {
-      const re = /\bimportImage\s*\(\s*(['"`])((?:(?!\1)[^\\\n])+)\1\s*\)/g;
+      // the literal may escape backslashes and quotes (a Windows path: 'C:\\Users\\...'); other escapes are refused
+      const re = /\bimportImage\s*\(\s*(['"`])((?:\\[\\'"`]|(?!\1)[^\\\n])+)\1\s*\)/g;
       const paths = new Set<string>();
       let code = args.code;
       for (const m of code.matchAll(re)) paths.add(m[2]!);
       const hashes = new Map<string, string>();
       for (const path of paths) {
-        const checked = await checkImageRead(path);
+        const checked = await checkImageRead(path.replace(/\\([\\'"`])/g, '$1'));   // the literal's escapes
         if (!checked.ok) return errorResult(`importImage('${path}'): ${checked.error}`);
         try {
           const up: any = await bridge.request('upload_image', { base64: checked.bytes!.toString('base64') }, session);

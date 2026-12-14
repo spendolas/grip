@@ -146,6 +146,7 @@ bridge.close();
 {
   const home = mkdtempSync(join(tmpdir(), 'grip-home-'));
   process.env.HOME = home;                    // os.homedir() follows HOME on POSIX
+  process.env.USERPROFILE = home;             // ...and USERPROFILE on Windows
   delete process.env.GRIP_ALLOW_ANY_PATH;
   const { checkImageRead, checkExportWrite, checkWebUrl, looksLikeImage } = await import('../dist/guards.js');
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);

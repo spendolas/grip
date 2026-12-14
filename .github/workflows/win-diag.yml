@@ -26,6 +26,6 @@ jobs:
             if [ $c != 0 ]; then echo "DIAG-FAIL $t exit=$c"; grep -v '^\[grip\]' t.log | tail -30; else echo "DIAG-OK $t"; fi
           done)
           for t in $(node -p "require('./package.json').scripts.test.match(/scripts\/[\w-]+\.test\.mjs/g).join(' ')"); do
-            timeout 300 node --test $t > t.log 2>&1; c=$?
+            timeout 300 node --test --test-reporter=tap $t > t.log 2>&1; c=$?
             if [ $c != 0 ]; then echo "DIAG-FAIL $t exit=$c"; grep -B3 -A25 '^not ok\|^    not ok' t.log | head -60; else echo "DIAG-OK $t"; fi
           done
