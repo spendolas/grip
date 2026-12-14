@@ -33,3 +33,16 @@ test('test.yml runs the foreign guard tests (test:cross) on every OS', () => {
   const step = yml.slice(yml.indexOf('- name: Foreign guard tests'));
   assert.ok(!step.slice(0, step.indexOf('- name: Full test suite')).includes('if:'));
 });
+
+// 0.16.0 and 0.16.1 shipped while the Windows tests were red: test.yml reports, but it cannot
+// stop release.yml. The release workflow therefore runs the other OSes itself and publish waits.
+test('release.yml publishes only after the full suite passed on Windows and macOS', () => {
+  const yml = read('release.yml');
+  const job = yml.slice(yml.indexOf('\n  cross-os:'), yml.indexOf('\n  publish:'));
+  assert.ok(job.includes('windows-latest') && job.includes('macos-latest'), 'cross-os runs Windows and macOS');
+  assert.ok(job.includes('run: npm test'), 'cross-os runs the full suite');
+  assert.ok(!job.includes('continue-on-error'), 'a failure must block');
+  const publish = yml.slice(yml.indexOf('\n  publish:'), yml.indexOf('steps:', yml.indexOf('\n  publish:')));
+  assert.match(publish, /needs: \[build, cross-os\]/);
+  assert.ok(publish.includes("needs.cross-os.result == 'success'"), 'publish checks the cross-OS result');
+});

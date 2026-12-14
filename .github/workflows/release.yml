@@ -12,8 +12,9 @@ name: Release
 # artifact named grip-release.
 #
 # Jobs: build (npm ci, build + license allowlist + THIRD-PARTY-NOTICES.txt,
-# hygiene, npm audit, tests, gate, package, sign, smoke) -> publish (only on
-# create / recover; the only job with contents: write).
+# hygiene, npm audit, tests, gate, package, sign, smoke) -> cross-os (the full
+# suite on Windows and macOS) -> publish (only on create / recover, and only when
+# both passed; the only job with contents: write).
 #
 # To release: bump the version in the four lockstep places, add a
 # "## <version>" section to CHANGELOG.md, push to main. This workflow does the
@@ -54,6 +55,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       # 'true' when the assets were built (create / recover, or any dry run).
       built: ${{ steps.package.outputs.built }}
+      # 'true' for a loader flavour, which cannot run the full shared suite (see the Tests step).
+      loader: ${{ steps.version.outputs.loader }}
     env:
       # 'true' only for a manual run with dry_run checked; 'false' on push.
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
@@ -75,6 +78,7 @@ jobs:
           V="$(node scripts/package-release.mjs --print-version)"
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "V=$V" >> "$GITHUB_ENV"
+          echo "loader=$(node -p "require('./flavour/flavour.json').payloadLoader === true")" >> "$GITHUB_OUTPUT"
 
       # Where releases go: the repo named by the flavour's releasesApi. For the
       # public flavour that is this very repo; a flavour may publish to a separate
@@ -238,10 +242,50 @@ jobs:
           retention-days: 14
           overwrite: true
 
-  publish:
+  # Nothing is published unless the full suite also passes on the other OSes (build ran it on
+  # Linux). test.yml runs the same on every push but cannot stop this workflow: 0.16.0 and 0.16.1
+  # went out with its Windows job red. A dry run runs this too.
+  cross-os:
+    name: full tests (${{ matrix.os }})
     needs: build
     if: >-
-      github.ref == 'refs/heads/main'
+      needs.build.outputs.loader != 'true'
+      && (needs.build.outputs.action != 'skip' || (github.event_name == 'workflow_dispatch' && inputs.dry_run))
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm run setup
+
+      - name: Full test suite
+        run: npm test
+
+      - name: Install smoke on real Windows
+        if: runner.os == 'Windows'
+        run: node src/bridge/test/win-real.mjs
+
+  publish:
+    needs: [build, cross-os]
+    # !cancelled() replaces the implicit success() so a loader flavour (cross-os skipped) can publish.
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && (needs.cross-os.result == 'success' || (needs.cross-os.result == 'skipped' && needs.build.outputs.loader == 'true'))
+      && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || inputs.dry_run == false)
       && (needs.build.outputs.action == 'create' || needs.build.outputs.action == 'recover')
     runs-on: ubuntu-latest
