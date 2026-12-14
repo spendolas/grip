@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { inflateRawSync } from 'node:zlib';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { packageRelease, buildZip, crc32, checkLockstep, readLockstepVersions, readMinPluginVersion, readProtocolConstants, readPluginProtocolConstants, buildCompat, PackageError } from './package-release.mjs';
 import { REQUIRED_ASSETS, INSTALL_MARKER } from './release-gate.mjs';
 
@@ -245,7 +245,7 @@ test('an extracted zip is what the installer expects (release layout)', () => {
 test('asset names agree with the updater (src/bridge/dist/update.js)', async (t) => {
   const distJs = join(ROOT, 'src', 'bridge', 'dist', 'update.js');
   if (!existsSync(distJs)) return t.skip('src/bridge/dist not compiled');
-  const U = await import(distJs);
+  const U = await import(pathToFileURL(distJs).href);
   for (const n of U.UPDATE_ASSET_NAMES) assert.ok(REQUIRED_ASSETS.includes(n), `updater downloads ${n}, which a release must carry`);
   // each plugin asset maps to the file the updater writes into ~/.grip/figma-plugin
   assert.deepEqual(

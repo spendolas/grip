@@ -156,7 +156,9 @@ bridge.close();
   writeFileSync(join(home, '.ssh', 'id_rsa'), 'PRIVATE');
   writeFileSync(join(home, '.zshrc'), 'export X=1');
   writeFileSync(join(home, 'Library', 'x.png'), png);
-  symlinkSync('/etc', join(home, 'etclink'));
+  // a real folder outside home and temp; a junction needs no special rights on Windows
+  const outside = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'drivers', 'etc') : '/etc';
+  symlinkSync(outside, join(home, 'etclink'), 'junction');
   const refused = async (p, re, label) => { const r = await checkImageRead(p); assert.ok(!r.ok, `${label} must be refused`); assert.match(r.error, re, label); };
   assert.ok((await checkImageRead(join(home, 'Pictures', 'a.png'))).ok, 'a real image in the home directory reads');
   assert.ok((await checkImageRead('~/Pictures/a.png')).ok, '~ expands');
