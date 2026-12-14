@@ -13,7 +13,7 @@ name: Release
 #
 # Jobs: build (npm ci, build + license allowlist + THIRD-PARTY-NOTICES.txt,
 # hygiene, npm audit, tests, gate, package, sign, smoke) -> cross-os (the full
-# suite on Windows and macOS) -> publish (only on create / recover, and only when
+# suite on Windows and on Apple-silicon and Intel Macs) -> publish (only on create / recover, and only when
 # both passed; the only job with contents: write).
 #
 # To release: bump the version in the four lockstep places, add a
@@ -255,7 +255,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # macos-latest is Apple silicon; macos-15-intel covers Intel Macs
+        os: [windows-latest, macos-latest, macos-15-intel]
     defaults:
       run:
         shell: bash

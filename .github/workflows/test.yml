@@ -16,6 +16,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [22, 24]
+        # macos-latest is Apple silicon; one Intel Mac job too
+        include:
+          - os: macos-15-intel
+            node: 24
     defaults:
       run:
         shell: bash
