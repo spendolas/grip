@@ -1,4 +1,4 @@
-// Prints a Grip run_script body that drives the REAL RestartCoordinator (src/bridge/src/update-restart.ts, compiled
+// Prints a Grip run_script body (install the library once as globalThis.__RC, see below) that drives the REAL RestartCoordinator (src/bridge/src/update-restart.ts, compiled
 // to src/bridge/dist) inside Figma, with compressed times and a scripted fake agent load. Toasts are real Figma
 // toasts; the button action and onDequeue reasons feed the coordinator; our own replacements are never a user close
 // (createToastSlots). Nothing in the Figma document is touched.
@@ -37,20 +37,20 @@ if (!name || name === '--list') { for (const [k, s] of Object.entries(SCENARIOS)
 const sc = SCENARIOS[name];
 if (!sc) { console.error('unknown scenario ' + name); process.exit(1); }
 
-process.stdout.write(`${thin ? 'const { RestartCoordinator, createToastSlots } = globalThis.__RC;' : lib}
+process.stdout.write(`${thin ? 'const { RestartCoordinator, createToastSlots, BackNotifier } = globalThis.__RC;' : lib}
 const SCEN = ${JSON.stringify({ name, ...sc })};
-const CFG = { countdownMs: 30000, quietMs: 5000, giveUpMs: 90000, confirmMs: 10000, dotsMs: 700 };
+const CFG = { countdownMs: 30000, quietMs: 5000, giveUpMs: 90000, confirmMs: 10000, dotsMs: 700, heraldMs: 1500 };
 const FILE = 'Plugin Dev';
 const log = []; const t0 = Date.now(); const el = () => Date.now() - t0;
 const L = (e) => log.push({ t: el(), event: e });
 const running = () => SCEN.calls.filter(([a, b]) => el() >= a && el() < b).length;
 const load = () => ({ running: running(), files: [FILE] });
 const co = new RestartCoordinator(CFG);
-let over = false; let result = null; let tickTimer = null;
+let over = false; let result = null; let tickTimer = null; let settle = 300; let herald = 0;
 const slots = createToastSlots((file, text, button, onEnd) => {
   text = '[Path ' + SCEN.path + ': ' + SCEN.title + '] ' + text;
   L('toast "' + text + '" [' + button + ']');
-  return figma.notify(text, { timeout: Infinity, button: { text: button, action: () => true }, onDequeue: (r) => { L('toast ended: ' + r); onEnd(r); } });
+  return figma.notify(text, Object.assign({ timeout: button ? Infinity : 4000, onDequeue: (r) => { L('toast ended: ' + r); onEnd(r); } }, button ? { button: { text: button, action: () => true } } : {}));
 }, (ev) => { L('USER ' + ev.type); handle(co.event(ev, load(), el())); });
 function handle(intents) {
   for (const i of intents) {
@@ -58,8 +58,12 @@ function handle(intents) {
     if (i.kind === 'clear-toasts') { slots.apply(i); continue; }
     L('intent ' + i.kind + (i.kind === 'restart-now' ? ' cut=' + i.cut : i.kind === 'done' ? ' ' + i.how : i.kind === 'notice' ? ' "' + i.text + '"' : ''));
     if (i.kind === 'notice') figma.notify('[Path ' + SCEN.path + '] ' + i.text, { timeout: 5000 });
-    if (i.kind === 'restart-now') figma.notify('[Path ' + SCEN.path + '] SIM: installs and restarts now (' + i.cut + ' calls cut)', { timeout: 6000 });
-    if (i.kind === 'done') figma.notify('[Path ' + SCEN.path + '] SIM result: ' + i.how, { timeout: 6000 });
+    if (i.kind === 'install-now') herald = i.afterMs;
+    if (i.kind === 'restart-now') {
+      // Stands in for the real restart: the NEW daemon would greet each file once, here after a fake 1 s restart.
+      settle = herald + 1000 + 3500;
+      setTimeout(() => { L('(sim) daemon restarted; new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0' }).hello(FILE)) slots.apply(t); }, herald + 1000);
+    }
     if (i.kind === 'done') { over = true; result = i.how; }
   }
 }
@@ -73,8 +77,8 @@ await new Promise((resolve) => {
   };
   step();
 });
-slots.apply({ kind: 'clear-toasts' });
+if (!over) slots.apply({ kind: 'clear-toasts' });
 if (!over) L('sim stopped at its own time limit (' + co.state + ')');
-await new Promise((r) => setTimeout(r, 300));
+await new Promise((r) => setTimeout(r, settle));
 return { scenario: SCEN.name + ': ' + SCEN.title, result, state: co.state, log };
 `);

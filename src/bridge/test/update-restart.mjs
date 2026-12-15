@@ -1,6 +1,6 @@
 // The update-restart coordinator: every path, with a fake clock. Run: node test/update-restart.mjs (after tsc)
 import assert from 'node:assert/strict';
-import { RestartCoordinator, createToastSlots, DEFAULT_RESTART_CONFIG as D } from '../dist/update-restart.js';
+import { RestartCoordinator, BackNotifier, createToastSlots, DEFAULT_RESTART_CONFIG as D } from '../dist/update-restart.js';
 
 const TICK = 700;
 function world(files = ['A'], cfg = D) {
@@ -19,15 +19,16 @@ function world(files = ['A'], cfg = D) {
 let n = 0; const T = (name, f) => { f(); n++; console.log('ok  ', name); };
 const order = (w, ...ks) => { const idx = ks.map((k) => w.kinds().indexOf(k)); assert.ok(idx.every((i) => i >= 0), `${ks} all present in ${w.kinds()}`); assert.deepEqual([...idx].sort((a, b) => a - b), idx, `order ${ks} in ${w.kinds()}`); };
 
-T('1 idle at the click: install + restart at once, no toast, nothing held', () => {
+T('1 idle at the click: "Grip is updating" toast (no button), then install + restart 1.5 s later, nothing held', () => {
   const w = world(); w.start();
-  assert.deepEqual(w.kinds(), ['clear-toasts', 'install-now', 'restart-now', 'done']);
+  assert.deepEqual(w.kinds(), ['clear-toasts', 'toast', 'install-now', 'restart-now', 'done']);
+  assert.equal(w.log[1].text, 'Grip is updating to 0.17.0\u2026'); assert.equal(w.log[1].button, null); assert.equal(w.log[2].afterMs, 1500);
   assert.equal(w.done, 'installed'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 0); assert.equal(w.c.state, 'done');
 });
 T('2 busy, everything finishes inside the countdown: installs at once, held calls go with the restart', () => {
   const w = world(); w.running = 2; w.start(); assert.ok(w.has('hold-calls')); assert.match(w.text(), /Waiting for 2 calls to finish\.+ \(2:00\)/);
   w.run(40_000); assert.equal(w.c.state, 'countdown'); w.running = 0; w.run(TICK);
-  assert.equal(w.done, 'installed'); order(w, 'hold-calls', 'install-now', 'restart-now'); assert.ok(!w.has('persist-pending')); assert.ok(!w.has('release-calls'));
+  assert.equal(w.done, 'installed'); order(w, 'hold-calls', 'toast', 'install-now', 'restart-now'); assert.ok(!w.has('persist-pending')); assert.ok(!w.has('release-calls'));
 });
 T('3 busy at the cap: pending (release + marker), then 30 s quiet installs', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + 2 * TICK);
@@ -134,5 +135,12 @@ T('18 clear-toasts removes every slot without events; a late end of an old toast
   slots.apply({ kind: 'toast', file: 'A', text: 'x', button: 'b', confirm: false }); slots.apply({ kind: 'toast', file: 'B', text: 'x', button: 'b', confirm: false });
   slots.apply({ kind: 'clear-toasts' }); assert.deepEqual(slots.open(), []); assert.deepEqual(events, []);
   shown[0].onEnd('action_button_click'); assert.deepEqual(events, [], 'a click on a toast we already removed is ignored');
+});
+T('19 after the restart: "Grip is back on X." once per file, only for the version the marker names', () => {
+  const b = new BackNotifier('0.17.0', { version: '0.17.0' });
+  const first = b.hello('A'); assert.equal(first.length, 1); assert.equal(first[0].text, 'Grip is back on 0.17.0.'); assert.equal(first[0].button, null);
+  assert.deepEqual(b.hello('A'), [], 'reconnect churn: not again'); assert.equal(b.hello('B').length, 1, 'another file gets its own');
+  assert.deepEqual(new BackNotifier('0.17.1', { version: '0.17.0' }).hello('A'), [], 'a different version stays silent');
+  assert.deepEqual(new BackNotifier('0.17.0', null).hello('A'), [], 'no marker, no toast');
 });
 console.log(`update-restart.mjs OK (${n} paths)`);

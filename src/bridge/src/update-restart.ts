@@ -26,9 +26,10 @@ export interface RestartConfig {
   giveUpMs: number;      // from the click: stop waiting
   confirmMs: number;     // the confirm toast waits this long for an answer
   dotsMs: number;        // the trailing dots step this often
+  heraldMs: number;      // "Grip is updating" is shown this long before install + restart
 }
 export const DEFAULT_RESTART_CONFIG: RestartConfig = {
-  countdownMs: 120_000, quietMs: 30_000, giveUpMs: 30 * 60_000, confirmMs: 10_000, dotsMs: 700,
+  countdownMs: 120_000, quietMs: 30_000, giveUpMs: 30 * 60_000, confirmMs: 10_000, dotsMs: 700, heraldMs: 1500,
 };
 
 // What the daemon sees right now. `running` = calls in flight + queued in ANY file, held calls excluded.
@@ -45,12 +46,12 @@ export type RestartEvent =
 export interface PendingMarker { version: string; startedAt: number }
 
 export type Intent =
-  | { kind: 'toast'; file: string; text: string; button: string; confirm: boolean }   // replaces that file's toast
+  | { kind: 'toast'; file: string; text: string; button: string | null; confirm: boolean }   // replaces that file's toast; null = no button
   | { kind: 'clear-toasts' }
   | { kind: 'notice'; text: string }          // a last one-off message in every file (a normal short toast)
   | { kind: 'hold-calls' }
   | { kind: 'release-calls' }
-  | { kind: 'install-now' }                   // swap the files in (this is what reloads a dev plugin)
+  | { kind: 'install-now'; afterMs: number }  // swap the files in (this is what reloads a dev plugin); wait afterMs first so "Grip is updating" can be read
   | { kind: 'restart-now'; cut: number }      // restart the daemon; `cut` running calls are lost
   | { kind: 'persist-pending'; marker: PendingMarker }
   | { kind: 'drop-pending' }
@@ -85,7 +86,7 @@ export class RestartCoordinator {
   // The user clicked the purple strip.
   start(version: string, load: Load, now: number): Intent[] {
     this.version = version; this.t0 = now; this.files = [...load.files];
-    if (load.running === 0) return this.finish([{ kind: 'install-now' }, { kind: 'restart-now', cut: 0 }], 'installed');
+    if (load.running === 0) return this.finish(this.go(0), 'installed');
     this.phase = 'countdown'; this.held = true; this.lastBusy = now;
     return [{ kind: 'hold-calls' }, ...this.render(load, now)];
   }
@@ -105,13 +106,13 @@ export class RestartCoordinator {
     if (this.asking && now - this.askedAt >= this.cfg.confirmMs) this.asking = false;   // no answer: back to the normal toast
     const out: Intent[] = [];
     if (this.phase === 'countdown') {
-      if (load.running === 0) return this.finish([{ kind: 'install-now' }, { kind: 'restart-now', cut: 0 }], 'installed');
+      if (load.running === 0) return this.finish(this.go(0), 'installed');
       if (now - this.t0 >= this.cfg.countdownMs) {
         this.phase = 'pending'; this.held = false; this.persisted = true; this.lastBusy = now;
         out.push({ kind: 'release-calls' }, { kind: 'persist-pending', marker: { version: this.version, startedAt: this.t0 } });
       }
     } else {
-      if (load.running === 0 && now - this.lastBusy >= this.cfg.quietMs) return this.finish([{ kind: 'install-now' }, { kind: 'restart-now', cut: 0 }], 'installed');
+      if (load.running === 0 && now - this.lastBusy >= this.cfg.quietMs) return this.finish(this.go(0), 'installed');
       if (now - this.t0 >= this.cfg.giveUpMs) return this.giveUp();
     }
     return [...out, ...this.render(load, now)];
@@ -122,12 +123,12 @@ export class RestartCoordinator {
     switch (ev.type) {
       case 'click':
         if (this.asking) return [];
-        if (load.running === 0) return this.finish([{ kind: 'install-now' }, { kind: 'restart-now', cut: 0 }], 'installed');
+        if (load.running === 0) return this.finish(this.go(0), 'installed');
         this.asking = true; this.askedAt = now;
         return this.render(load, now);
       case 'confirm-yes':
         if (!this.asking) return [];
-        return this.finish([{ kind: 'install-now' }, { kind: 'restart-now', cut: load.running }], 'forced');
+        return this.finish(this.go(load.running), 'forced');
       case 'close':
         if (this.asking) { this.asking = false; return this.render(load, now); }   // declined: back to the countdown
         return this.finish([{ kind: 'notice', text: 'Grip update cancelled' }], 'cancelled');
@@ -155,6 +156,16 @@ export class RestartCoordinator {
     return out;
   }
 
+  // Install + restart, announced first: a plain toast without button or countdown, so the user sees why Grip is about to blink.
+  private go(cut: number): Intent[] {
+    const text = `Grip is updating to ${this.version}\u2026`;
+    return [
+      ...this.files.map((file): Intent => ({ kind: 'toast', file, text, button: null, confirm: false })),
+      { kind: 'install-now', afterMs: this.cfg.heraldMs },
+      { kind: 'restart-now', cut },
+    ];
+  }
+
   private giveUp(): Intent[] {
     return this.finish([{ kind: 'notice', text: 'Grip did not find a quiet moment to update. Click the purple strip to try again.' }], 'gave-up');
   }
@@ -177,7 +188,7 @@ export interface ToastHandle { cancel(): void }
 export type ToastEnd = 'action_button_click' | 'dismiss' | 'timeout';
 
 export function createToastSlots(
-  show: (file: string, text: string, button: string, onEnd: (reason: ToastEnd) => void) => ToastHandle,
+  show: (file: string, text: string, button: string | null, onEnd: (reason: ToastEnd) => void) => ToastHandle,
   send: (ev: RestartEvent) => void,
 ) {
   const slots = new Map<string, { handle: ToastHandle; confirm: boolean }>();
@@ -201,4 +212,17 @@ export function createToastSlots(
     },
     open: (): string[] => [...slots.keys()],
   };
+}
+
+// ---- after the restart: the NEW daemon says it is back, once per file ---------------------------------------------
+// `marker` is update-done.json (version it installed); `running` is this daemon's own version. Only a daemon that is
+// the version the marker names announces it, so a restart for any other reason stays silent.
+export class BackNotifier {
+  private seen = new Set<string>();
+  constructor(private readonly running: string, private readonly marker: { version: string } | null) {}
+  hello(file: string): Intent[] {
+    if (!this.marker || this.marker.version !== this.running || this.seen.has(file)) return [];
+    this.seen.add(file);
+    return [{ kind: 'toast', file, text: `Grip is back on ${this.running}.`, button: null, confirm: false }];
+  }
 }
