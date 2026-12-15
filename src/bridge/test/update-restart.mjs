@@ -174,4 +174,10 @@ T('20 result toasts start with their emoji (one map), progress toasts have none'
   assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 1 }).hello('A')[0].text, '\u26A0\uFE0F Grip restarted now and cut 1 call. Those agents may need to retry.');
   assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 0 }).hello('A')[0].text, '\u2705 Grip is back on 0.17.0.');
 });
+T('22 pending: while calls run it says so; once nothing runs it says "as soon as it is quiet"; a new call switches it back', () => {
+  const w = world(); w.running = 2; w.start(); w.run(D.countdownMs + 2 * TICK);
+  assert.match(w.text(), /when it is idle \(2 calls running\)\.+$/);
+  w.running = 0; w.run(2 * TICK); assert.match(w.text(), /^Grip will update to 0\.17\.0 as soon as it is quiet\.+$/); assert.equal(w.toasts.A.animate, 'dots');
+  w.running = 1; w.run(TICK); assert.match(w.text(), /when it is idle \(1 call running\)/);
+});
 console.log(`update-restart.mjs OK (${n} paths)`);

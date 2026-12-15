@@ -160,7 +160,9 @@ export class RestartCoordinator {
       ? `Cut ${calls(load.running)} and restart?`
       : this.phase === 'countdown'
         ? `Grip is updating to ${this.version}. Waiting for ${calls(load.running)} to finish (${clock(this.cfg.countdownMs - (now - this.t0))})`
-        : `Grip will update to ${this.version} when it is idle (${calls(load.running)} running)${dots}`;
+        : load.running > 0
+          ? `Grip will update to ${this.version} when it is idle (${calls(load.running)} running)${dots}`
+          : `Grip will update to ${this.version} as soon as it is quiet${dots}`;   // nothing runs now: only the quiet wait is left
     const out: Intent[] = [];
     for (const file of this.files) {
       if (this.shown.get(file) === text) continue;
