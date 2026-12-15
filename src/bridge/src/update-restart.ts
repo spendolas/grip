@@ -159,8 +159,8 @@ export class RestartCoordinator {
     const text = this.asking
       ? `Cut ${calls(load.running)} and restart?`
       : this.phase === 'countdown'
-        ? `Grip is updating to ${this.version}. Waiting for ${calls(load.running)} to finish. ${clock(this.cfg.countdownMs - (now - this.t0))} left`
-        : `Grip will update to ${this.version} when it is idle. ${calls(load.running)} running${dots}`;
+        ? `Grip is updating to ${this.version}. Waiting for ${calls(load.running)} to finish (${clock(this.cfg.countdownMs - (now - this.t0))})`
+        : `Grip will update to ${this.version} when it is idle (${calls(load.running)} running)${dots}`;
     const out: Intent[] = [];
     for (const file of this.files) {
       if (this.shown.get(file) === text) continue;

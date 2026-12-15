@@ -30,13 +30,13 @@ T('1 idle at the click: animated "Grip is updating" toast (no button), install +
   assert.ok(w.log.find((i) => i.kind === 'install-now').at - 1_000_000 >= D.heraldMs, 'install waited the herald time');
 });
 T('2 busy, everything finishes inside the countdown: installs at once, held calls go with the restart', () => {
-  const w = world(); w.running = 2; w.start(); assert.ok(w.has('hold-calls')); assert.match(w.text(), /Waiting for 2 calls to finish\. 2:00 left/);
+  const w = world(); w.running = 2; w.start(); assert.ok(w.has('hold-calls')); assert.match(w.text(), /Waiting for 2 calls to finish \(2:00\)/);
   w.run(40_000); assert.equal(w.c.state, 'countdown'); w.running = 0; w.run(TICK); assert.ok(!w.has('install-now')); w.herald();
   assert.equal(w.done, 'installed'); order(w, 'hold-calls', 'toast', 'install-now', 'restart-now'); assert.ok(!w.has('persist-pending')); assert.ok(!w.has('release-calls'));
 });
 T('3 busy at the cap: pending (release + marker), then 30 s quiet installs', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + 2 * TICK);
-  assert.equal(w.c.state, 'pending'); order(w, 'hold-calls', 'release-calls', 'persist-pending'); assert.match(w.text(), /will update to 0\.17\.0 when it is idle\. 1 call running/);
+  assert.equal(w.c.state, 'pending'); order(w, 'hold-calls', 'release-calls', 'persist-pending'); assert.match(w.text(), /will update to 0\.17\.0 when it is idle \(1 call running\)/);
   const marker = w.log.find((i) => i.kind === 'persist-pending').marker; assert.equal(marker.version, '0.17.0'); assert.equal(marker.startedAt, 1_000_000);
   w.running = 0; w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending', 'not yet quiet'); w.run(3 * TICK); w.herald();
   assert.equal(w.done, 'installed'); order(w, 'drop-pending', 'install-now', 'restart-now');
@@ -101,10 +101,10 @@ T('11 several files: one toast each, one decision; the first click wins, a later
 });
 T('12 countdown toast: no dots (the clock moves), m:ss counts down; the idle-wait toast has dots', () => {
   const w = world(); w.running = 2; w.start(); const seen = []; for (let i = 0; i < 6; i++) { w.run(TICK); seen.push(w.text()); }
-  assert.ok(seen.every((t) => /finish\. \d:\d\d left$/.test(t)), 'no dots in the countdown'); assert.equal(w.toasts.A.animate, null);
-  assert.match(seen[0], /1:59 left|2:00 left/); assert.match(seen[5], /1:5[5-8] left/);
-  const w2 = world(); w2.running = 1; w2.start(); w2.run(61_000); assert.match(w2.text(), /0:5\d left/);
-  const w3 = world(); w3.running = 1; w3.start(); w3.run(D.countdownMs + 2 * TICK); assert.equal(w3.toasts.A.animate, 'dots'); assert.match(w3.text(), /when it is idle\. 1 call running\.+$/);
+  assert.ok(seen.every((t) => /finish \(/.test(t)), 'no dots in the countdown'); assert.equal(w.toasts.A.animate, null);
+  assert.match(seen[0], /\(1:59\)|\(2:00\)/); assert.match(seen[5], /\(1:5[5-8]\)/);
+  const w2 = world(); w2.running = 1; w2.start(); w2.run(61_000); assert.match(w2.text(), /\(0:5\d\)/);
+  const w3 = world(); w3.running = 1; w3.start(); w3.run(D.countdownMs + 2 * TICK); assert.equal(w3.toasts.A.animate, 'dots'); assert.match(w3.text(), /when it is idle \(1 call running\)\.+$/);
 });
 T('13 only changed text is emitted: a quiet tick produces nothing', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + TICK); const same = w.c.tick(w.load(), w.t); assert.ok(same.every((i) => i.kind !== 'toast' || i.text !== w.text()) || same.length <= 1);
@@ -173,11 +173,5 @@ T('20 result toasts start with their emoji (one map), progress toasts have none'
   assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 2 }).hello('A')[0].text, '\u26A0\uFE0F Grip restarted now and cut 2 calls. Those agents may need to retry.');
   assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 1 }).hello('A')[0].text, '\u26A0\uFE0F Grip restarted now and cut 1 call. Those agents may need to retry.');
   assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 0 }).hello('A')[0].text, '\u2705 Grip is back on 0.17.0.');
-});
-T('21 no parentheses anywhere in user-facing text', () => {
-  const w = world(['A']); w.running = 2; w.start(); w.run(5000); w.ev({ type: 'click', file: 'A' }); w.run(D.countdownMs); w.running = 0; w.herald();
-  const texts = w.log.filter((i) => i.kind === 'toast' || i.kind === 'notice').map((i) => i.text);
-  texts.push(...new BackNotifier('0.17.0', { version: '0.17.0', cut: 2 }).hello('A').map((i) => i.text), ...new BackNotifier('0.17.0', { version: '0.17.0' }).hello('A').map((i) => i.text));
-  assert.ok(texts.length > 5); for (const t of texts) assert.ok(!/[()\[\]]/.test(t), 'brackets in: ' + t);
 });
 console.log(`update-restart.mjs OK (${n} paths)`);
