@@ -244,6 +244,6 @@ export class BackNotifier {
   hello(file: string): Intent[] {
     if (!this.marker || this.marker.version !== this.running || this.seen.has(file)) return [];
     this.seen.add(file);
-    return [{ kind: 'toast', file, text: `Grip is back on ${this.running}.`, button: null, confirm: false, animate: null }];
+    return [{ kind: 'toast', file, text: `\u2705 Grip is back on ${this.running}.`, button: null, confirm: false, animate: null }];
   }
 }

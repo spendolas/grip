@@ -152,7 +152,7 @@ T('18b every install path shows the animated herald at least 2.5 s before instal
 });
 T('19 after the restart: "Grip is back on X." once per file, only for the version the marker names', () => {
   const b = new BackNotifier('0.17.0', { version: '0.17.0' });
-  const first = b.hello('A'); assert.equal(first.length, 1); assert.equal(first[0].text, 'Grip is back on 0.17.0.'); assert.equal(first[0].button, null);
+  const first = b.hello('A'); assert.equal(first.length, 1); assert.equal(first[0].text, '\u2705 Grip is back on 0.17.0.'); assert.equal(first[0].button, null);
   assert.deepEqual(b.hello('A'), [], 'reconnect churn: not again'); assert.equal(b.hello('B').length, 1, 'another file gets its own');
   assert.deepEqual(new BackNotifier('0.17.1', { version: '0.17.0' }).hello('A'), [], 'a different version stays silent');
   assert.deepEqual(new BackNotifier('0.17.0', null).hello('A'), [], 'no marker, no toast');
