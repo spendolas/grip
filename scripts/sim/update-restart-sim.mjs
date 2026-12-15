@@ -48,7 +48,6 @@ const load = () => ({ running: running(), files: [FILE] });
 const co = new RestartCoordinator(CFG, '0.16.1');
 let over = false; let result = null; let tickTimer = null; let settle = 300; let cutCalls = 0;
 const slots = createToastSlots((file, text, button, onEnd) => {
-  text = '[Path ' + SCEN.path + ': ' + SCEN.title + '] ' + text;
   L('toast "' + text + '" [' + button + ']');
   return figma.notify(text, Object.assign({ timeout: button ? Infinity : (/back on|restarted now/.test(text) ? 5000 : 10000), onDequeue: (r) => { L('toast ended: ' + r); onEnd(r); } }, button ? { button: { text: button, action: () => true } } : {}));
 }, (ev) => { L('USER ' + ev.type); handle(co.event(ev, load(), el())); });
@@ -57,7 +56,7 @@ function handle(intents) {
     if (i.kind === 'toast') { slots.apply(i); continue; }
     if (i.kind === 'clear-toasts') { slots.apply(i); continue; }
     L('intent ' + i.kind + (i.kind === 'restart-now' ? ' cut=' + i.cut : i.kind === 'done' ? ' ' + i.how : i.kind === 'notice' ? ' "' + i.text + '"' : ''));
-    if (i.kind === 'notice') figma.notify('[Path ' + SCEN.path + '] ' + i.text, { timeout: 5000 });
+    if (i.kind === 'notice') figma.notify(i.text, { timeout: 5000 });
     if (i.kind === 'restart-now') {
       cutCalls = i.cut;
       // Stands in for the real restart: the NEW daemon would greet each file once, here after a fake 1 s restart.
