@@ -46,7 +46,7 @@ const L = (e) => log.push({ t: el(), event: e });
 const running = () => SCEN.calls.filter(([a, b]) => el() >= a && el() < b).length;
 const load = () => ({ running: running(), files: [FILE] });
 const co = new RestartCoordinator(CFG);
-let over = false; let result = null; let tickTimer = null; let settle = 300; let herald = 0;
+let over = false; let result = null; let tickTimer = null; let settle = 300;
 const slots = createToastSlots((file, text, button, onEnd) => {
   text = '[Path ' + SCEN.path + ': ' + SCEN.title + '] ' + text;
   L('toast "' + text + '" [' + button + ']');
@@ -58,11 +58,10 @@ function handle(intents) {
     if (i.kind === 'clear-toasts') { slots.apply(i); continue; }
     L('intent ' + i.kind + (i.kind === 'restart-now' ? ' cut=' + i.cut : i.kind === 'done' ? ' ' + i.how : i.kind === 'notice' ? ' "' + i.text + '"' : ''));
     if (i.kind === 'notice') figma.notify('[Path ' + SCEN.path + '] ' + i.text, { timeout: 5000 });
-    if (i.kind === 'install-now') herald = i.afterMs;
     if (i.kind === 'restart-now') {
       // Stands in for the real restart: the NEW daemon would greet each file once, here after a fake 1 s restart.
-      settle = herald + 1000 + 5500;
-      setTimeout(() => { L('(sim) daemon restarted; new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0' }).hello(FILE)) slots.apply(t); }, herald + 1000);
+      settle = 1000 + 5500;
+      setTimeout(() => { L('(sim) daemon restarted; new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0' }).hello(FILE)) slots.apply(t); }, 1000);
     }
     if (i.kind === 'done') { over = true; result = i.how; }
   }

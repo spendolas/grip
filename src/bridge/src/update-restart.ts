@@ -46,18 +46,18 @@ export type RestartEvent =
 export interface PendingMarker { version: string; startedAt: number }
 
 export type Intent =
-  | { kind: 'toast'; file: string; text: string; button: string | null; confirm: boolean }   // replaces that file's toast; null = no button
+  | { kind: 'toast'; file: string; text: string; button: string | null; confirm: boolean; animate: 'dots' | null }   // replaces that file's toast; null = no button
   | { kind: 'clear-toasts' }
   | { kind: 'notice'; text: string }          // a last one-off message in every file (a normal short toast)
   | { kind: 'hold-calls' }
   | { kind: 'release-calls' }
-  | { kind: 'install-now'; afterMs: number }  // swap the files in (this is what reloads a dev plugin); wait afterMs first so "Grip is updating" can be read
+  | { kind: 'install-now' }                   // swap the files in (this is what reloads a dev plugin)
   | { kind: 'restart-now'; cut: number }      // restart the daemon; `cut` running calls are lost
   | { kind: 'persist-pending'; marker: PendingMarker }
   | { kind: 'drop-pending' }
   | { kind: 'done'; how: 'installed' | 'forced' | 'cancelled' | 'gave-up' | 'no-window' };
 
-type Phase = 'new' | 'countdown' | 'pending' | 'done';
+type Phase = 'new' | 'countdown' | 'pending' | 'herald' | 'done';
 type How = 'installed' | 'forced' | 'cancelled' | 'gave-up' | 'no-window';
 
 const calls = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`;
@@ -75,6 +75,9 @@ export class RestartCoordinator {
   private asking = false;          // the confirm toast is up
   private askedAt = 0;
   private held = false;
+  private heraldAt = 0;
+  private heraldCut = 0;
+  private heraldHow: How = 'installed';
   private persisted = false;
   private shown = new Map<string, string>();
 
@@ -86,7 +89,7 @@ export class RestartCoordinator {
   // The user clicked the purple strip.
   start(version: string, load: Load, now: number): Intent[] {
     this.version = version; this.t0 = now; this.files = [...load.files];
-    if (load.running === 0) return this.finish(this.go(0), 'installed');
+    if (load.running === 0) return this.herald(0, 'installed', now);
     this.phase = 'countdown'; this.held = true; this.lastBusy = now;
     return [{ kind: 'hold-calls' }, ...this.render(load, now)];
   }
@@ -102,33 +105,38 @@ export class RestartCoordinator {
   // Call about every 700 ms (the dots) with the current load.
   tick(load: Load, now: number): Intent[] {
     if (this.phase === 'new' || this.phase === 'done') return [];
+    if (this.phase === 'herald') {
+      if (now - this.heraldAt < this.cfg.heraldMs) return this.heraldToasts(now);
+      this.phase = 'done';
+      return [{ kind: 'install-now' }, { kind: 'restart-now', cut: this.heraldCut }, { kind: 'done', how: this.heraldHow }];
+    }
     if (load.running > 0) this.lastBusy = now;
     if (this.asking && now - this.askedAt >= this.cfg.confirmMs) this.asking = false;   // no answer: back to the normal toast
     const out: Intent[] = [];
     if (this.phase === 'countdown') {
-      if (load.running === 0) return this.finish(this.go(0), 'installed');
+      if (load.running === 0) return this.herald(0, 'installed', now);
       if (now - this.t0 >= this.cfg.countdownMs) {
         this.phase = 'pending'; this.held = false; this.persisted = true; this.lastBusy = now;
         out.push({ kind: 'release-calls' }, { kind: 'persist-pending', marker: { version: this.version, startedAt: this.t0 } });
       }
     } else {
-      if (load.running === 0 && now - this.lastBusy >= this.cfg.quietMs) return this.finish(this.go(0), 'installed');
+      if (load.running === 0 && now - this.lastBusy >= this.cfg.quietMs) return this.herald(0, 'installed', now);
       if (now - this.t0 >= this.cfg.giveUpMs) return this.giveUp();
     }
     return [...out, ...this.render(load, now)];
   }
 
   event(ev: RestartEvent, load: Load, now: number): Intent[] {
-    if (this.phase === 'new' || this.phase === 'done') return [];
+    if (this.phase === 'new' || this.phase === 'done' || this.phase === 'herald') return [];
     switch (ev.type) {
       case 'click':
         if (this.asking) return [];
-        if (load.running === 0) return this.finish(this.go(0), 'installed');
+        if (load.running === 0) return this.herald(0, 'installed', now);
         this.asking = true; this.askedAt = now;
         return this.render(load, now);
       case 'confirm-yes':
         if (!this.asking) return [];
-        return this.finish(this.go(load.running), 'forced');
+        return this.herald(load.running, 'forced', now);
       case 'close':
         if (this.asking) { this.asking = false; return this.render(load, now); }   // declined: back to the countdown
         return this.finish([{ kind: 'notice', text: 'Grip update cancelled' }], 'cancelled');
@@ -141,7 +149,7 @@ export class RestartCoordinator {
   }
 
   private render(load: Load, now: number): Intent[] {
-    const dots = '.'.repeat(1 + (Math.floor((now - this.t0) / this.cfg.dotsMs) % 3));
+    const dots = this.dots(now - this.t0);
     const text = this.asking
       ? `Cut ${calls(load.running)} and restart?`
       : this.phase === 'countdown'
@@ -151,20 +159,33 @@ export class RestartCoordinator {
     for (const file of this.files) {
       if (this.shown.get(file) === text) continue;
       this.shown.set(file, text);
-      out.push({ kind: 'toast', file, text, button: this.asking ? 'Yes, restart now' : 'Update now', confirm: this.asking });
+      out.push({ kind: 'toast', file, text, button: this.asking ? 'Yes, restart now' : 'Update now', confirm: this.asking, animate: this.asking ? null : 'dots' });
     }
     return out;
   }
 
-  // Install + restart, announced first: a plain toast without button or countdown, so the user sees why Grip is about to blink.
-  private go(cut: number): Intent[] {
-    const text = `Grip is updating to ${this.version}\u2026`;
-    return [
-      ...this.files.map((file): Intent => ({ kind: 'toast', file, text, button: null, confirm: false })),
-      { kind: 'install-now', afterMs: this.cfg.heraldMs },
-      { kind: 'restart-now', cut },
-    ];
+  // Install + restart, announced first: a plain toast without button, its dots stepping, shown for heraldMs
+  // BEFORE the install is requested, so the user sees why Grip is about to blink. Nothing can cancel it any more.
+  private herald(cut: number, how: How, now: number): Intent[] {
+    const out: Intent[] = [{ kind: 'clear-toasts' }];
+    if (this.persisted) out.push({ kind: 'drop-pending' });          // before any restart, or the new daemon would resume the wait
+    this.phase = 'herald'; this.heraldAt = now; this.heraldCut = cut; this.heraldHow = how;
+    this.held = false; this.persisted = false; this.asking = false; this.shown.clear();
+    return [...out, ...this.heraldToasts(now)];
   }
+
+  private heraldToasts(now: number): Intent[] {
+    const text = `Grip is updating to ${this.version}${this.dots(now - this.heraldAt)}`;
+    const out: Intent[] = [];
+    for (const file of this.files) {
+      if (this.shown.get(file) === text) continue;
+      this.shown.set(file, text);
+      out.push({ kind: 'toast', file, text, button: null, confirm: false, animate: 'dots' });
+    }
+    return out;
+  }
+
+  private dots(ms: number): string { return '.'.repeat(1 + (Math.floor(ms / this.cfg.dotsMs) % 3)); }
 
   private giveUp(): Intent[] {
     return this.finish([{ kind: 'notice', text: 'Grip did not find a quiet moment to update. Click the purple strip to try again.' }], 'gave-up');
@@ -172,9 +193,8 @@ export class RestartCoordinator {
 
   // Ends the attempt and lets go of everything it holds, in one place.
   private finish(core: Intent[], how: How): Intent[] {
-    const restarts = core.some((i) => i.kind === 'restart-now');
     const out: Intent[] = [{ kind: 'clear-toasts' }];
-    if (this.held && !restarts) out.push({ kind: 'release-calls' });   // a restart takes the held calls with it (replay is the shim's job)
+    if (this.held) out.push({ kind: 'release-calls' }); 
     if (this.persisted) out.push({ kind: 'drop-pending' });          // before any restart, or the new daemon would resume the wait
     out.push(...core, { kind: 'done', how });
     this.phase = 'done'; this.held = false; this.persisted = false; this.asking = false; this.shown.clear();
@@ -206,6 +226,7 @@ export function createToastSlots(
       slot.handle = show(intent.file, intent.text, intent.button, (reason) => {
         if (slots.get(intent.file) !== slot) return;   // replaced or cleared by us: not the user
         slots.delete(intent.file);
+        if (reason === 'timeout') return;                  // a toast that ran out by itself is not the user
         send(reason === 'action_button_click' ? { type: intent.confirm ? 'confirm-yes' : 'click', file: intent.file } : { type: 'close', file: intent.file });
       });
       slots.set(intent.file, slot);
@@ -223,6 +244,6 @@ export class BackNotifier {
   hello(file: string): Intent[] {
     if (!this.marker || this.marker.version !== this.running || this.seen.has(file)) return [];
     this.seen.add(file);
-    return [{ kind: 'toast', file, text: `Grip is back on ${this.running}.`, button: null, confirm: false }];
+    return [{ kind: 'toast', file, text: `Grip is back on ${this.running}.`, button: null, confirm: false, animate: null }];
   }
 }

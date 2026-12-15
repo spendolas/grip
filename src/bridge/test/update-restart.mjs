@@ -7,7 +7,8 @@ function world(files = ['A'], cfg = D) {
   const c = new RestartCoordinator(cfg);
   const w = { c, t: 1_000_000, running: 0, files, log: [], toasts: {}, done: null,
     load: () => ({ running: w.running, files: w.files }),
-    take(intents) { for (const i of intents) { w.log.push(i); if (i.kind === 'toast') w.toasts[i.file] = i; if (i.kind === 'clear-toasts') w.toasts = {}; if (i.kind === 'done') w.done = i.how; } return intents; },
+    take(intents) { for (const i of intents) { w.log.push(Object.assign({ at: w.t }, i)); if (i.kind === 'toast') w.toasts[i.file] = i; if (i.kind === 'clear-toasts') w.toasts = {}; if (i.kind === 'done') w.done = i.how; } return intents; },
+    herald() { return w.run(D.heraldMs + 2 * TICK); },
     start(v = '0.17.0') { return w.take(c.start(v, w.load(), w.t)); },
     run(ms) { const end = w.t + ms; while (w.t < end) { w.t += TICK; w.take(c.tick(w.load(), w.t)); } },
     ev(e) { return w.take(c.event(e, w.load(), w.t)); },
@@ -19,27 +20,30 @@ function world(files = ['A'], cfg = D) {
 let n = 0; const T = (name, f) => { f(); n++; console.log('ok  ', name); };
 const order = (w, ...ks) => { const idx = ks.map((k) => w.kinds().indexOf(k)); assert.ok(idx.every((i) => i >= 0), `${ks} all present in ${w.kinds()}`); assert.deepEqual([...idx].sort((a, b) => a - b), idx, `order ${ks} in ${w.kinds()}`); };
 
-T('1 idle at the click: "Grip is updating" toast (no button), then install + restart 3 s later, nothing held', () => {
+T('1 idle at the click: animated "Grip is updating" toast (no button), install + restart only after 3 s, nothing held', () => {
   const w = world(); w.start();
-  assert.deepEqual(w.kinds(), ['clear-toasts', 'toast', 'install-now', 'restart-now', 'done']);
-  assert.equal(w.log[1].text, 'Grip is updating to 0.17.0\u2026'); assert.equal(w.log[1].button, null); assert.equal(w.log[2].afterMs, 3000);
+  assert.deepEqual(w.kinds(), ['clear-toasts', 'toast']); assert.equal(w.log[1].button, null); assert.equal(w.log[1].animate, 'dots'); assert.equal(w.text(), 'Grip is updating to 0.17.0.');
+  w.run(TICK); assert.equal(w.text(), 'Grip is updating to 0.17.0..'); w.run(TICK); assert.equal(w.text(), 'Grip is updating to 0.17.0...'); w.run(TICK); assert.equal(w.text(), 'Grip is updating to 0.17.0.');
+  assert.ok(!w.has('install-now'), 'not yet'); w.herald();
+  assert.deepEqual(w.kinds().filter((k) => k !== 'toast'), ['clear-toasts', 'install-now', 'restart-now', 'done']);
   assert.equal(w.done, 'installed'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 0); assert.equal(w.c.state, 'done');
+  assert.ok(w.log.find((i) => i.kind === 'install-now').at - 1_000_000 >= D.heraldMs, 'install waited the herald time');
 });
 T('2 busy, everything finishes inside the countdown: installs at once, held calls go with the restart', () => {
   const w = world(); w.running = 2; w.start(); assert.ok(w.has('hold-calls')); assert.match(w.text(), /Waiting for 2 calls to finish\.+ \(2:00\)/);
-  w.run(40_000); assert.equal(w.c.state, 'countdown'); w.running = 0; w.run(TICK);
+  w.run(40_000); assert.equal(w.c.state, 'countdown'); w.running = 0; w.run(TICK); assert.ok(!w.has('install-now')); w.herald();
   assert.equal(w.done, 'installed'); order(w, 'hold-calls', 'toast', 'install-now', 'restart-now'); assert.ok(!w.has('persist-pending')); assert.ok(!w.has('release-calls'));
 });
 T('3 busy at the cap: pending (release + marker), then 30 s quiet installs', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + 2 * TICK);
   assert.equal(w.c.state, 'pending'); order(w, 'hold-calls', 'release-calls', 'persist-pending'); assert.match(w.text(), /will update to 0\.17\.0 when it is idle \(1 call running\)/);
   const marker = w.log.find((i) => i.kind === 'persist-pending').marker; assert.equal(marker.version, '0.17.0'); assert.equal(marker.startedAt, 1_000_000);
-  w.running = 0; w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending', 'not yet quiet'); w.run(3 * TICK);
+  w.running = 0; w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending', 'not yet quiet'); w.run(3 * TICK); w.herald();
   assert.equal(w.done, 'installed'); order(w, 'drop-pending', 'install-now', 'restart-now');
 });
 T('4 pending: a call during the quiet window resets it', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + TICK); w.running = 0; w.run(20_000); w.running = 1; w.run(TICK); w.running = 0;
-  w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending'); w.run(4 * TICK); assert.equal(w.done, 'installed');
+  w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending'); w.run(4 * TICK); w.herald(); assert.equal(w.done, 'installed');
 });
 T('5 pending for 30 minutes: gives up, drops the marker, tells the user, restarts nothing', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.giveUpMs + 2 * TICK);
@@ -57,7 +61,7 @@ T('6b closing the toast while pending cancels too and drops the marker', () => {
 T('7 Update now -> Yes: installs, restarts, cuts the running calls', () => {
   const w = world(); w.running = 3; w.start(); w.run(5000); w.ev({ type: 'click', file: 'A' });
   assert.equal(w.toasts.A.confirm, true); assert.equal(w.text(), 'Cut 3 calls and restart?'); assert.equal(w.toasts.A.button, 'Yes, restart now');
-  w.ev({ type: 'confirm-yes', file: 'A' }); assert.equal(w.done, 'forced'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 3); order(w, 'install-now', 'restart-now');
+  w.ev({ type: 'confirm-yes', file: 'A' }); w.herald(); assert.equal(w.done, 'forced'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 3); order(w, 'install-now', 'restart-now');
 });
 T('8a Update now -> confirm closed: back to the countdown, still waiting', () => {
   const w = world(); w.running = 2; w.start(); w.ev({ type: 'click', file: 'A' }); w.ev({ type: 'close', file: 'A' });
@@ -74,11 +78,11 @@ T('8d a yes without a confirm toast is ignored', () => {
   const w = world(); w.running = 2; w.start(); assert.deepEqual(w.ev({ type: 'confirm-yes', file: 'A' }), []); assert.equal(w.c.state, 'countdown');
 });
 T('9 Update now when nothing is running just proceeds (no confirm)', () => {
-  const w = world(); w.running = 1; w.start(); w.running = 0; w.ev({ type: 'click', file: 'A' });
+  const w = world(); w.running = 1; w.start(); w.running = 0; w.ev({ type: 'click', file: 'A' }); w.herald();
   assert.equal(w.done, 'installed'); assert.ok(!w.log.some((i) => i.kind === 'toast' && i.confirm));
 });
 T('9b the work ends while the confirm is up: installs without a yes', () => {
-  const w = world(); w.running = 2; w.start(); w.ev({ type: 'click', file: 'A' }); w.running = 0; w.run(TICK); assert.equal(w.done, 'installed'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 0);
+  const w = world(); w.running = 2; w.start(); w.ev({ type: 'click', file: 'A' }); w.running = 0; w.run(TICK); w.herald(); assert.equal(w.done, 'installed'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 0);
 });
 T('9c the cap is reached while the confirm is up: goes pending underneath, confirm stays', () => {
   const w = world(); w.running = 2; w.start(); w.run(D.countdownMs - 3000); w.ev({ type: 'click', file: 'A' }); w.run(5000);
@@ -92,7 +96,7 @@ T('11 several files: one toast each, one decision; the first click wins, a later
   const w = world(['A', 'B']); w.running = 2; w.start(); assert.ok(w.toasts.A && w.toasts.B);
   w.ev({ type: 'window-gone', file: 'A' }); assert.equal(w.c.state, 'countdown', 'another window is left: keep waiting');
   const w2 = world(['A', 'B']); w2.running = 2; w2.start(); w2.ev({ type: 'click', file: 'A' }); assert.ok(w2.toasts.A.confirm && w2.toasts.B.confirm, 'the confirm shows in every file');
-  w2.ev({ type: 'confirm-yes', file: 'B' }); assert.equal(w2.done, 'forced'); assert.deepEqual(w2.ev({ type: 'close', file: 'A' }), []);
+  w2.ev({ type: 'confirm-yes', file: 'B' }); w2.herald(); assert.equal(w2.done, 'forced'); assert.deepEqual(w2.ev({ type: 'close', file: 'A' }), []);
   const w3 = world(['A', 'B']); w3.running = 2; w3.start(); w3.ev({ type: 'close', file: 'B' }); assert.equal(w3.done, 'cancelled'); assert.deepEqual(w3.ev({ type: 'click', file: 'A' }), []);
 });
 T('12 toast text: dots step every 700 ms, the clock counts down in m:ss', () => {
@@ -105,13 +109,13 @@ T('13 only changed text is emitted: a quiet tick produces nothing', () => {
 });
 T('14 resume after a daemon restart: pending continues, the full quiet window starts over', () => {
   const w = world(); w.take(w.c.resume({ version: '0.17.0', startedAt: w.t - 60_000 }, w.load(), w.t)); assert.equal(w.c.state, 'pending'); assert.match(w.text(), /when it is idle/);
-  w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending'); w.run(3 * TICK); assert.equal(w.done, 'installed'); assert.ok(w.has('drop-pending'));
+  w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending'); w.run(3 * TICK); w.herald(); assert.equal(w.done, 'installed'); assert.ok(w.has('drop-pending'));
 });
 T('14b resume past the give-up time: gives up at once', () => {
   const w = world(); w.running = 1; w.take(w.c.resume({ version: '0.17.0', startedAt: w.t - D.giveUpMs - 1 }, w.load(), w.t)); assert.equal(w.done, 'gave-up'); assert.ok(w.has('drop-pending'));
 });
-T('15 nothing after done: ticks and events are ignored', () => {
-  const w = world(); w.start(); assert.deepEqual(w.c.tick(w.load(), w.t + 1000), []); assert.deepEqual(w.ev({ type: 'close', file: 'A' }), []);
+T('15 nothing after done: ticks and events are ignored; during the herald a click or close changes nothing', () => {
+  const w = world(); w.start(); assert.deepEqual(w.ev({ type: 'close', file: 'A' }), []); assert.deepEqual(w.ev({ type: 'click', file: 'A' }), []); w.herald(); assert.deepEqual(w.c.tick(w.load(), w.t + 1000), []); assert.deepEqual(w.ev({ type: 'close', file: 'A' }), []);
 });
 T('16 a new coordinator that was never started ignores everything', () => {
   const c = new RestartCoordinator(); assert.deepEqual(c.tick({ running: 1, files: ['A'] }, 1), []); assert.deepEqual(c.event({ type: 'click', file: 'A' }, { running: 1, files: ['A'] }, 1), []);
@@ -136,12 +140,15 @@ T('18 clear-toasts removes every slot without events; a late end of an old toast
   slots.apply({ kind: 'clear-toasts' }); assert.deepEqual(slots.open(), []); assert.deepEqual(events, []);
   shown[0].onEnd('action_button_click'); assert.deepEqual(events, [], 'a click on a toast we already removed is ignored');
 });
-T('18b every install path waits at least 2.5 s behind its "Grip is updating" toast', () => {
-  const idle = world(); idle.start();
-  const busy = world(); busy.running = 1; busy.start(); busy.running = 0; busy.run(TICK);
-  const forced = world(); forced.running = 2; forced.start(); forced.ev({ type: 'click', file: 'A' }); forced.ev({ type: 'confirm-yes', file: 'A' });
-  const pend = world(); pend.running = 1; pend.start(); pend.run(D.countdownMs + TICK); pend.running = 0; pend.run(D.quietMs + 2 * TICK);
-  for (const w of [idle, busy, forced, pend]) { const i = w.log.findIndex((x) => x.kind === 'install-now'); assert.ok(i > 0 && w.log[i - 1].kind === 'toast' && w.log[i - 1].text.startsWith('Grip is updating'), 'herald right before install'); assert.ok(w.log[i].afterMs >= 2500); }
+T('18b every install path shows the animated herald at least 2.5 s before install', () => {
+  const idle = world(); idle.start(); idle.herald();
+  const busy = world(); busy.running = 1; busy.start(); busy.running = 0; busy.run(TICK); busy.herald();
+  const forced = world(); forced.running = 2; forced.start(); forced.ev({ type: 'click', file: 'A' }); forced.ev({ type: 'confirm-yes', file: 'A' }); forced.herald();
+  const pend = world(); pend.running = 1; pend.start(); pend.run(D.countdownMs + TICK); pend.running = 0; pend.run(D.quietMs + 2 * TICK); pend.herald();
+  for (const w of [idle, busy, forced, pend]) {
+    const heralds = w.log.filter((x) => x.kind === 'toast' && x.button === null && x.text.startsWith('Grip is updating to')); assert.ok(heralds.length >= 3 && heralds.every((h) => h.animate === 'dots' && h.button === null));
+    const inst = w.log.find((x) => x.kind === 'install-now'); assert.ok(inst.at - heralds[0].at >= 2500, 'install came ' + (inst.at - heralds[0].at) + ' ms after the herald');
+  }
 });
 T('19 after the restart: "Grip is back on X." once per file, only for the version the marker names', () => {
   const b = new BackNotifier('0.17.0', { version: '0.17.0' });
@@ -149,5 +156,10 @@ T('19 after the restart: "Grip is back on X." once per file, only for the versio
   assert.deepEqual(b.hello('A'), [], 'reconnect churn: not again'); assert.equal(b.hello('B').length, 1, 'another file gets its own');
   assert.deepEqual(new BackNotifier('0.17.1', { version: '0.17.0' }).hello('A'), [], 'a different version stays silent');
   assert.deepEqual(new BackNotifier('0.17.0', null).hello('A'), [], 'no marker, no toast');
+});
+T('17b a toast that times out by itself is not a close', () => {
+  const events = []; let end;
+  const slots = createToastSlots((f, t, b, onEnd) => { end = onEnd; return { cancel() {} }; }, (e) => events.push(e));
+  slots.apply({ kind: 'toast', file: 'A', text: 'x', button: null, confirm: false, animate: null }); end('timeout'); assert.deepEqual(events, []); assert.deepEqual(slots.open(), []);
 });
 console.log(`update-restart.mjs OK (${n} paths)`);
