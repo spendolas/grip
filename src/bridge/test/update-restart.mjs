@@ -110,7 +110,7 @@ T('13 only changed text is emitted: a quiet tick produces nothing', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + TICK); const same = w.c.tick(w.load(), w.t); assert.ok(same.every((i) => i.kind !== 'toast' || i.text !== w.text()) || same.length <= 1);
 });
 T('14 resume after a daemon restart: pending continues, the full quiet window starts over', () => {
-  const w = world(); w.take(w.c.resume({ version: '0.17.0', startedAt: w.t - 60_000 }, w.load(), w.t)); assert.equal(w.c.state, 'pending'); assert.match(w.text(), /when it is idle/);
+  const w = world(); w.take(w.c.resume({ version: '0.17.0', startedAt: w.t - 60_000 }, w.load(), w.t)); assert.equal(w.c.state, 'pending'); assert.match(w.text(), /as soon as it is quiet/);
   w.run(D.quietMs - 2 * TICK); assert.equal(w.c.state, 'pending'); w.run(3 * TICK); w.herald(); assert.equal(w.done, 'installed'); assert.ok(w.has('drop-pending'));
 });
 T('14b resume past the give-up time: gives up at once', () => {
