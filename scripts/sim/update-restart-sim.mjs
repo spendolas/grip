@@ -39,7 +39,7 @@ if (!sc) { console.error('unknown scenario ' + name); process.exit(1); }
 
 process.stdout.write(`${thin ? 'const { RestartCoordinator, createToastSlots, BackNotifier } = globalThis.__RC;' : lib}
 const SCEN = ${JSON.stringify({ name, ...sc })};
-const CFG = { countdownMs: 30000, quietMs: 5000, giveUpMs: 90000, confirmMs: 10000, dotsMs: 700, heraldMs: 1500 };
+const CFG = { countdownMs: 30000, quietMs: 5000, giveUpMs: 90000, confirmMs: 10000, dotsMs: 700, heraldMs: 3000 };
 const FILE = 'Plugin Dev';
 const log = []; const t0 = Date.now(); const el = () => Date.now() - t0;
 const L = (e) => log.push({ t: el(), event: e });

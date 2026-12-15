@@ -19,10 +19,10 @@ function world(files = ['A'], cfg = D) {
 let n = 0; const T = (name, f) => { f(); n++; console.log('ok  ', name); };
 const order = (w, ...ks) => { const idx = ks.map((k) => w.kinds().indexOf(k)); assert.ok(idx.every((i) => i >= 0), `${ks} all present in ${w.kinds()}`); assert.deepEqual([...idx].sort((a, b) => a - b), idx, `order ${ks} in ${w.kinds()}`); };
 
-T('1 idle at the click: "Grip is updating" toast (no button), then install + restart 1.5 s later, nothing held', () => {
+T('1 idle at the click: "Grip is updating" toast (no button), then install + restart 3 s later, nothing held', () => {
   const w = world(); w.start();
   assert.deepEqual(w.kinds(), ['clear-toasts', 'toast', 'install-now', 'restart-now', 'done']);
-  assert.equal(w.log[1].text, 'Grip is updating to 0.17.0\u2026'); assert.equal(w.log[1].button, null); assert.equal(w.log[2].afterMs, 1500);
+  assert.equal(w.log[1].text, 'Grip is updating to 0.17.0\u2026'); assert.equal(w.log[1].button, null); assert.equal(w.log[2].afterMs, 3000);
   assert.equal(w.done, 'installed'); assert.equal(w.log.find((i) => i.kind === 'restart-now').cut, 0); assert.equal(w.c.state, 'done');
 });
 T('2 busy, everything finishes inside the countdown: installs at once, held calls go with the restart', () => {

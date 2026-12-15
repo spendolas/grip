@@ -29,7 +29,7 @@ export interface RestartConfig {
   heraldMs: number;      // "Grip is updating" is shown this long before install + restart
 }
 export const DEFAULT_RESTART_CONFIG: RestartConfig = {
-  countdownMs: 120_000, quietMs: 30_000, giveUpMs: 30 * 60_000, confirmMs: 10_000, dotsMs: 700, heraldMs: 1500,
+  countdownMs: 120_000, quietMs: 30_000, giveUpMs: 30 * 60_000, confirmMs: 10_000, dotsMs: 700, heraldMs: 3000,
 };
 
 // What the daemon sees right now. `running` = calls in flight + queued in ANY file, held calls excluded.
