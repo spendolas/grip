@@ -45,12 +45,12 @@ const log = []; const t0 = Date.now(); const el = () => Date.now() - t0;
 const L = (e) => log.push({ t: el(), event: e });
 const running = () => SCEN.calls.filter(([a, b]) => el() >= a && el() < b).length;
 const load = () => ({ running: running(), files: [FILE] });
-const co = new RestartCoordinator(CFG);
-let over = false; let result = null; let tickTimer = null; let settle = 300;
+const co = new RestartCoordinator(CFG, '0.16.1');
+let over = false; let result = null; let tickTimer = null; let settle = 300; let cutCalls = 0;
 const slots = createToastSlots((file, text, button, onEnd) => {
   text = '[Path ' + SCEN.path + ': ' + SCEN.title + '] ' + text;
   L('toast "' + text + '" [' + button + ']');
-  return figma.notify(text, Object.assign({ timeout: button ? Infinity : (/back on/.test(text) ? 5000 : 10000), onDequeue: (r) => { L('toast ended: ' + r); onEnd(r); } }, button ? { button: { text: button, action: () => true } } : {}));
+  return figma.notify(text, Object.assign({ timeout: button ? Infinity : (/back on|restarted now/.test(text) ? 5000 : 10000), onDequeue: (r) => { L('toast ended: ' + r); onEnd(r); } }, button ? { button: { text: button, action: () => true } } : {}));
 }, (ev) => { L('USER ' + ev.type); handle(co.event(ev, load(), el())); });
 function handle(intents) {
   for (const i of intents) {
@@ -59,9 +59,10 @@ function handle(intents) {
     L('intent ' + i.kind + (i.kind === 'restart-now' ? ' cut=' + i.cut : i.kind === 'done' ? ' ' + i.how : i.kind === 'notice' ? ' "' + i.text + '"' : ''));
     if (i.kind === 'notice') figma.notify('[Path ' + SCEN.path + '] ' + i.text, { timeout: 5000 });
     if (i.kind === 'restart-now') {
+      cutCalls = i.cut;
       // Stands in for the real restart: the NEW daemon would greet each file once, here after a fake 1 s restart.
       settle = 1000 + 5500;
-      setTimeout(() => { L('(sim) daemon restarted; new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0' }).hello(FILE)) slots.apply(t); }, 1000);
+      setTimeout(() => { L('(sim) daemon restarted; new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0', cut: cutCalls }).hello(FILE)) slots.apply(t); }, 1000);
     }
     if (i.kind === 'done') { over = true; result = i.how; }
   }

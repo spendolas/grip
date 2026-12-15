@@ -44,6 +44,8 @@ export type RestartEvent =
   | { type: 'window-gone'; file: string };   // the plugin window of that file went away
 
 export interface PendingMarker { version: string; startedAt: number }
+// update-done.json: what the restarted daemon needs to say "back". `cut` = running calls the restart cut off.
+export interface DoneMarker { version: string; cut?: number }
 
 export type Intent =
   | { kind: 'toast'; file: string; text: string; button: string | null; confirm: boolean; animate: 'dots' | null }   // replaces that file's toast; null = no button
@@ -56,6 +58,9 @@ export type Intent =
   | { kind: 'persist-pending'; marker: PendingMarker }
   | { kind: 'drop-pending' }
   | { kind: 'done'; how: 'installed' | 'forced' | 'cancelled' | 'gave-up' | 'no-window' };
+
+// The emoji that start the RESULT toasts (progress toasts, the dots and the countdown, have none). One place to change them.
+export const RESULT_EMOJI = { ok: '\u2705', warn: '\u26A0\uFE0F', cancelled: '\u21A9\uFE0F' } as const;
 
 type Phase = 'new' | 'countdown' | 'pending' | 'herald' | 'done';
 type How = 'installed' | 'forced' | 'cancelled' | 'gave-up' | 'no-window';
@@ -81,7 +86,8 @@ export class RestartCoordinator {
   private persisted = false;
   private shown = new Map<string, string>();
 
-  constructor(private readonly cfg: RestartConfig = DEFAULT_RESTART_CONFIG) {}
+  // `current` = the version this daemon runs now (for "stays on X").
+  constructor(private readonly cfg: RestartConfig = DEFAULT_RESTART_CONFIG, private readonly current = '') {}
 
   get state(): Phase { return this.phase; }
   get confirming(): boolean { return this.asking; }
@@ -139,7 +145,7 @@ export class RestartCoordinator {
         return this.herald(load.running, 'forced', now);
       case 'close':
         if (this.asking) { this.asking = false; return this.render(load, now); }   // declined: back to the countdown
-        return this.finish([{ kind: 'notice', text: 'Grip update cancelled' }], 'cancelled');
+        return this.finish([{ kind: 'notice', text: `${RESULT_EMOJI.cancelled} Update cancelled.${this.current ? ` Grip stays on ${this.current}.` : ''}` }], 'cancelled');
       case 'window-gone':
         this.files = this.files.filter((f) => f !== ev.file);
         this.shown.delete(ev.file);
@@ -188,7 +194,7 @@ export class RestartCoordinator {
   private dots(ms: number): string { return '.'.repeat(1 + (Math.floor(ms / this.cfg.dotsMs) % 3)); }
 
   private giveUp(): Intent[] {
-    return this.finish([{ kind: 'notice', text: 'Grip did not find a quiet moment to update. Click the purple strip to try again.' }], 'gave-up');
+    return this.finish([{ kind: 'notice', text: `${RESULT_EMOJI.warn} Grip gave up waiting for a quiet moment. Click update to try again.` }], 'gave-up');
   }
 
   // Ends the attempt and lets go of everything it holds, in one place.
@@ -240,10 +246,14 @@ export function createToastSlots(
 // the version the marker names announces it, so a restart for any other reason stays silent.
 export class BackNotifier {
   private seen = new Set<string>();
-  constructor(private readonly running: string, private readonly marker: { version: string } | null) {}
+  constructor(private readonly running: string, private readonly marker: DoneMarker | null) {}
   hello(file: string): Intent[] {
     if (!this.marker || this.marker.version !== this.running || this.seen.has(file)) return [];
     this.seen.add(file);
-    return [{ kind: 'toast', file, text: `\u2705 Grip is back on ${this.running}.`, button: null, confirm: false, animate: null }];
+    const cut = this.marker.cut ?? 0;
+    const text = cut > 0
+      ? `${RESULT_EMOJI.warn} Grip restarted now and cut ${calls(cut)}. Those agents may need to retry.`
+      : `${RESULT_EMOJI.ok} Grip is back on ${this.running}.`;
+    return [{ kind: 'toast', file, text, button: null, confirm: false, animate: null }];
   }
 }

@@ -1,6 +1,6 @@
 // The update-restart coordinator: every path, with a fake clock. Run: node test/update-restart.mjs (after tsc)
 import assert from 'node:assert/strict';
-import { RestartCoordinator, BackNotifier, createToastSlots, DEFAULT_RESTART_CONFIG as D } from '../dist/update-restart.js';
+import { RestartCoordinator, BackNotifier, RESULT_EMOJI, createToastSlots, DEFAULT_RESTART_CONFIG as D } from '../dist/update-restart.js';
 
 const TICK = 700;
 function world(files = ['A'], cfg = D) {
@@ -47,11 +47,11 @@ T('4 pending: a call during the quiet window resets it', () => {
 });
 T('5 pending for 30 minutes: gives up, drops the marker, tells the user, restarts nothing', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.giveUpMs + 2 * TICK);
-  assert.equal(w.done, 'gave-up'); order(w, 'drop-pending', 'notice', 'done'); assert.ok(!w.has('restart-now')); assert.match(w.log.find((i) => i.kind === 'notice').text, /quiet moment/);
+  assert.equal(w.done, 'gave-up'); order(w, 'drop-pending', 'notice', 'done'); assert.ok(!w.has('restart-now')); assert.equal(w.log.find((i) => i.kind === 'notice').text, '\u26A0\uFE0F Grip gave up waiting for a quiet moment. Click update to try again.');
 });
 T('6a closing the toast in the countdown cancels the whole attempt: calls released, nothing pending', () => {
   const w = world(); w.running = 1; w.start(); w.run(10_000); w.ev({ type: 'close', file: 'A' });
-  assert.equal(w.done, 'cancelled'); order(w, 'release-calls', 'notice'); assert.ok(!w.has('drop-pending'), 'was never persisted');
+  assert.equal(w.log.find((i) => i.kind === 'notice').text, '\u21A9\uFE0F Update cancelled.'); assert.equal(w.done, 'cancelled'); order(w, 'release-calls', 'notice'); assert.ok(!w.has('drop-pending'), 'was never persisted');
   w.running = 0; w.run(60_000); assert.ok(!w.has('install-now'), 'a cancelled attempt never installs later');
 });
 T('6b closing the toast while pending cancels too and drops the marker', () => {
@@ -161,5 +161,15 @@ T('17b a toast that times out by itself is not a close', () => {
   const events = []; let end;
   const slots = createToastSlots((f, t, b, onEnd) => { end = onEnd; return { cancel() {} }; }, (e) => events.push(e));
   slots.apply({ kind: 'toast', file: 'A', text: 'x', button: null, confirm: false, animate: null }); end('timeout'); assert.deepEqual(events, []); assert.deepEqual(slots.open(), []);
+});
+T('20 result toasts start with their emoji (one map), progress toasts have none', () => {
+  assert.deepEqual(RESULT_EMOJI, { ok: '\u2705', warn: '\u26A0\uFE0F', cancelled: '\u21A9\uFE0F' });
+  const c = new RestartCoordinator(D, '0.16.1'); const load = { running: 1, files: ['A'] }; c.start('0.17.0', load, 0); const out = c.event({ type: 'close', file: 'A' }, load, 1000);
+  assert.equal(out.find((i) => i.kind === 'notice').text, '\u21A9\uFE0F Update cancelled. Grip stays on 0.16.1.');
+  const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + TICK); w.ev({ type: 'click', file: 'A' });
+  for (const t of w.log.filter((i) => i.kind === 'toast')) assert.ok(!/^[\u2705\u26A0\u21A9]/.test(t.text), 'progress toast without emoji: ' + t.text);
+  assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 2 }).hello('A')[0].text, '\u26A0\uFE0F Grip restarted now and cut 2 calls. Those agents may need to retry.');
+  assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 1 }).hello('A')[0].text, '\u26A0\uFE0F Grip restarted now and cut 1 call. Those agents may need to retry.');
+  assert.equal(new BackNotifier('0.17.0', { version: '0.17.0', cut: 0 }).hello('A')[0].text, '\u2705 Grip is back on 0.17.0.');
 });
 console.log(`update-restart.mjs OK (${n} paths)`);
