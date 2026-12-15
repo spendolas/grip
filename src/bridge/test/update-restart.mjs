@@ -136,6 +136,13 @@ T('18 clear-toasts removes every slot without events; a late end of an old toast
   slots.apply({ kind: 'clear-toasts' }); assert.deepEqual(slots.open(), []); assert.deepEqual(events, []);
   shown[0].onEnd('action_button_click'); assert.deepEqual(events, [], 'a click on a toast we already removed is ignored');
 });
+T('18b every install path waits at least 2.5 s behind its "Grip is updating" toast', () => {
+  const idle = world(); idle.start();
+  const busy = world(); busy.running = 1; busy.start(); busy.running = 0; busy.run(TICK);
+  const forced = world(); forced.running = 2; forced.start(); forced.ev({ type: 'click', file: 'A' }); forced.ev({ type: 'confirm-yes', file: 'A' });
+  const pend = world(); pend.running = 1; pend.start(); pend.run(D.countdownMs + TICK); pend.running = 0; pend.run(D.quietMs + 2 * TICK);
+  for (const w of [idle, busy, forced, pend]) { const i = w.log.findIndex((x) => x.kind === 'install-now'); assert.ok(i > 0 && w.log[i - 1].kind === 'toast' && w.log[i - 1].text.startsWith('Grip is updating'), 'herald right before install'); assert.ok(w.log[i].afterMs >= 2500); }
+});
 T('19 after the restart: "Grip is back on X." once per file, only for the version the marker names', () => {
   const b = new BackNotifier('0.17.0', { version: '0.17.0' });
   const first = b.hello('A'); assert.equal(first.length, 1); assert.equal(first[0].text, 'Grip is back on 0.17.0.'); assert.equal(first[0].button, null);
