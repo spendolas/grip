@@ -30,7 +30,7 @@ T('1 idle at the click: animated "Grip is updating" toast (no button), install +
   assert.ok(w.log.find((i) => i.kind === 'install-now').at - 1_000_000 >= D.heraldMs, 'install waited the herald time');
 });
 T('2 busy, everything finishes inside the countdown: installs at once, held calls go with the restart', () => {
-  const w = world(); w.running = 2; w.start(); assert.ok(w.has('hold-calls')); assert.match(w.text(), /Waiting for 2 calls to finish\.+ \(2:00\)/);
+  const w = world(); w.running = 2; w.start(); assert.ok(w.has('hold-calls')); assert.match(w.text(), /Waiting for 2 calls to finish \(2:00\)/);
   w.run(40_000); assert.equal(w.c.state, 'countdown'); w.running = 0; w.run(TICK); assert.ok(!w.has('install-now')); w.herald();
   assert.equal(w.done, 'installed'); order(w, 'hold-calls', 'toast', 'install-now', 'restart-now'); assert.ok(!w.has('persist-pending')); assert.ok(!w.has('release-calls'));
 });
@@ -99,10 +99,12 @@ T('11 several files: one toast each, one decision; the first click wins, a later
   w2.ev({ type: 'confirm-yes', file: 'B' }); w2.herald(); assert.equal(w2.done, 'forced'); assert.deepEqual(w2.ev({ type: 'close', file: 'A' }), []);
   const w3 = world(['A', 'B']); w3.running = 2; w3.start(); w3.ev({ type: 'close', file: 'B' }); assert.equal(w3.done, 'cancelled'); assert.deepEqual(w3.ev({ type: 'click', file: 'A' }), []);
 });
-T('12 toast text: dots step every 700 ms, the clock counts down in m:ss', () => {
+T('12 countdown toast: no dots (the clock moves), m:ss counts down; the idle-wait toast has dots', () => {
   const w = world(); w.running = 2; w.start(); const seen = []; for (let i = 0; i < 6; i++) { w.run(TICK); seen.push(w.text()); }
-  assert.deepEqual(seen.map((s) => s.match(/finish(\.+)/)[1].length), [2, 3, 1, 2, 3, 1]); assert.match(seen[0], /\(1:59\)|\(2:00\)/); assert.match(seen[5], /\(1:5[5-8]\)/);
+  assert.ok(seen.every((t) => /finish \(/.test(t)), 'no dots in the countdown'); assert.equal(w.toasts.A.animate, null);
+  assert.match(seen[0], /\(1:59\)|\(2:00\)/); assert.match(seen[5], /\(1:5[5-8]\)/);
   const w2 = world(); w2.running = 1; w2.start(); w2.run(61_000); assert.match(w2.text(), /\(0:5\d\)/);
+  const w3 = world(); w3.running = 1; w3.start(); w3.run(D.countdownMs + 2 * TICK); assert.equal(w3.toasts.A.animate, 'dots'); assert.match(w3.text(), /when it is idle \(1 call running\)\.+$/);
 });
 T('13 only changed text is emitted: a quiet tick produces nothing', () => {
   const w = world(); w.running = 1; w.start(); w.run(D.countdownMs + TICK); const same = w.c.tick(w.load(), w.t); assert.ok(same.every((i) => i.kind !== 'toast' || i.text !== w.text()) || same.length <= 1);
