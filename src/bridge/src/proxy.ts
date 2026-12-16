@@ -61,6 +61,51 @@ function hookStdin() {
   });
 }
 
+// ---- holding calls across a planned restart ------------------------------------------------------------------
+// The daemon says {grip:'restarting'} before it restarts. From then on requests are kept here instead of sent,
+// and sent to the new daemon once it is up, after replaying the MCP handshake and this session's state (file
+// binding, tool scope, subscriptions). The agent sees a slow call, not an error.
+interface Tracked { method: string; tool?: string; mayChange: boolean }
+interface Held { line: string; id?: string | number; tracked?: Tracked }
+let holding = false;
+let held: Held[] = [];
+let restored: unknown = null;                       // the old daemon's session state
+let initLine: string | null = null;                 // the client's initialize / initialized, replayed on resume
+let initializedLine: string | null = null;
+let replays = 0;
+const REPLAY_ID = 'grip-replay-';
+// A daemon that announced a restart and then did not restart must not strand the held calls.
+const MAX_HOLD_MS = Number(process.env.GRIP_MAX_HOLD_MS ?? 30_000);
+
+// `isRequest` = carries a method (a request or notification from the client, not a reply to the daemon).
+function parseLine(line: string): Held & { isRequest: boolean } {
+  try {
+    const msg = JSON.parse(line);
+    if (!msg || typeof msg.method !== 'string') return { line, isRequest: false };
+    if (msg.method === 'initialize') initLine = line;
+    if (msg.method === 'notifications/initialized') initializedLine = line;
+    if (msg.id === undefined) return { line, isRequest: true };
+    const tool = msg.method === 'tools/call' && typeof msg.params?.name === 'string' ? msg.params.name : undefined;
+    const mayChange = msg.method === 'tools/call' && toolMayChangeDocument(tool, msg.params?.arguments);
+    return { line, isRequest: true, id: msg.id, tracked: { method: msg.method, tool, mayChange } };
+  } catch {
+    return { line, isRequest: false };            // not JSON, still forwarded
+  }
+}
+
+export function holdPending(): boolean { return holding; }
+
+// No daemon came back: the held calls were never sent, so they are safe to retry.
+export function failHeld(): void {
+  for (const h of held) {
+    if (h.id === undefined) continue;
+    const error = { code: -32000, message: 'daemon_unavailable: grip did not come back after restarting; this call was not sent, so it is safe to retry', data: { code: 'daemon_unavailable', retry: true, maybeApplied: false } };
+    try { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: h.id, error }) + '\n'); } catch {}
+  }
+  held = [];
+  holding = false;
+}
+
 export async function runProxy(ipcPath: string): Promise<boolean> {
   const sock = await tryConnect(ipcPath);
   if (!sock) {
@@ -68,6 +113,8 @@ export async function runProxy(ipcPath: string): Promise<boolean> {
     return true;
   }
   process.stderr.write(`[grip] proxy attached to leader at ${ipcPath}\n`);
+  // Tells the daemon it may announce restarts to this shim. A daemon that does not know the frame ignores it.
+  sock.write(JSON.stringify({ grip: 'hold-capable' }) + '\n');
 
   // Launch-time file binding. If this agent was started with GRIP_FILE, hand
   // the daemon its target as a control frame BEFORE any MCP traffic, so the
@@ -96,19 +143,32 @@ export async function runProxy(ipcPath: string): Promise<boolean> {
   // id -> { JSON-RPC method, tool name for tools/call, could it change the document }.
   const inflight = new Map<string | number, { method: string; tool?: string; mayChange: boolean }>();
 
+  const send = (h: Held) => { if (h.id !== undefined && h.tracked) inflight.set(h.id, h.tracked); sock.write(h.line + '\n'); };
   onStdinLine = (line: string) => {
-    try {
-      const msg = JSON.parse(line);
-      if (msg && msg.id !== undefined && typeof msg.method === 'string') {
-        const tool = msg.method === 'tools/call' && typeof msg.params?.name === 'string' ? msg.params.name : undefined;
-        const mayChange = msg.method === 'tools/call' && toolMayChangeDocument(tool, msg.params?.arguments);
-        inflight.set(msg.id, { method: msg.method, tool, mayChange });
-      }
-    } catch {
-      // not JSON, still forward
-    }
-    sock.write(line + '\n');
+    const h = parseLine(line);
+    if (holding && h.isRequest) held.push(h);
+    else send(h);
   };
+
+  let holdTimer: NodeJS.Timeout | null = null;
+  const release = () => {                        // send what was held, in order, to the daemon we are on
+    holding = false;
+    if (holdTimer) clearTimeout(holdTimer);
+    for (const h of held.splice(0)) send(h);
+  };
+  if (holding) {                                 // we are on the new daemon
+    if (restored) sock.write(JSON.stringify({ grip: 'restore', state: restored }) + '\n');
+    restored = null;
+    if (initLine) {
+      const init = JSON.parse(initLine) as { id?: unknown };
+      if (held.every((h) => h.line !== initLine)) sock.write(JSON.stringify({ ...init, id: REPLAY_ID + (++replays) }) + '\n');
+    }
+    if (initializedLine && held.every((h) => h.line !== initializedLine)) sock.write(initializedLine + '\n');
+    process.stderr.write(`[grip] proxy: the bridge is back, sending ${held.length} held message(s)\n`);
+    release();
+    // the new version may offer other tools
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n');
+  }
 
   // Parse responses from leader so we can untrack ids.
   let inBuf = '';
@@ -122,6 +182,17 @@ export async function runProxy(ipcPath: string): Promise<boolean> {
       if (!line.trim()) continue;
       try {
         const msg = JSON.parse(line);
+        if (msg && typeof msg.grip === 'string') {      // control frames are never MCP traffic
+          if (msg.grip === 'restarting') {
+            holding = true;
+            holdTimer = setTimeout(() => { process.stderr.write('[grip] proxy: the announced restart did not happen, sending held calls\n'); release(); }, MAX_HOLD_MS);
+            sock.write(JSON.stringify({ grip: 'holding' }) + '\n');
+          } else if (msg.grip === 'state') {
+            restored = msg.state;
+          }
+          continue;
+        }
+        if (msg && typeof msg.id === 'string' && msg.id.startsWith(REPLAY_ID)) continue;   // our own replayed initialize
         if (msg && msg.id !== undefined && (msg.result !== undefined || msg.error !== undefined)) {
           inflight.delete(msg.id);
         }
@@ -158,7 +229,9 @@ export async function runProxy(ipcPath: string): Promise<boolean> {
         try { process.stdout.write(JSON.stringify(errPayload) + '\n'); } catch {}
       }
       inflight.clear();
-      onStdinLine = null;
+      if (holdTimer) clearTimeout(holdTimer);
+      // While holding, keep reading stdin into the queue until runProxy is called again for the new daemon.
+      onStdinLine = !holding ? null : (l: string) => { const h = parseLine(l); if (h.isRequest) held.push(h); };
       try { sock.destroy(); } catch {}
       resolve(retry);
     };

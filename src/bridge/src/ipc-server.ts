@@ -3,6 +3,19 @@ import { existsSync, unlinkSync } from 'node:fs';
 import { createSession, destroySession } from './mcp-server.js';
 import { SocketTransport } from './socket-transport.js';
 import type { PluginBridge } from './ws-server.js';
+import type { McpSession } from './types.js';
+
+// What a restart would lose, taken back from the shim that carried it across. Only well-formed fields.
+function restoreSession(session: McpSession, state: unknown): void {
+  const s = (state ?? {}) as { bind?: Record<string, unknown> | null; tools?: unknown; subscriptions?: Record<string, unknown> };
+  if (s.bind && typeof s.bind === 'object') {
+    const bind = Object.fromEntries(['key', 'uid', 'name', 'sessionId'].filter((k) => typeof s.bind![k] === 'string').map((k) => [k, s.bind![k]]));
+    if (Object.keys(bind).length) { session.bind = bind; session.activeFileId = null; }
+  }
+  if (typeof s.tools === 'string') session.toolScopeSpec = s.tools;
+  for (const k of ['selection', 'document', 'currentPage'] as const) if (s.subscriptions?.[k] === true) session.subscriptions[k] = true;
+  process.stderr.write(`[grip] mcp ${session.id.slice(0, 8)} restored after restart\n`);
+}
 
 // Leader-side IPC server. Each accepted connection is a separate MCP
 // session — the proxy on the other end forwards stdio JSON-RPC bytes
@@ -10,8 +23,30 @@ import type { PluginBridge } from './ws-server.js';
 
 const PARSE_ERROR_THRESHOLD = 5;
 
+interface Holder { socket: import('node:net').Socket; live: ReturnType<typeof createSession>; acked: () => void }
+
 export class IpcServer {
   private server: NetServer;
+  private holders = new Set<Holder>();          // shims that can keep calls back while we restart
+
+  // Before a planned restart: ask each capable shim to stop sending, and wait until it says it has (what it
+  // sent before that is answered as usual).
+  async announceRestart(timeoutMs = 1000): Promise<void> {
+    await Promise.all([...this.holders].map((h) => new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      h.acked = () => { clearTimeout(timer); resolve(); };
+      h.socket.write(JSON.stringify({ grip: 'restarting' }) + '\n');
+    })));
+  }
+
+  // Last thing before exit: what each held session needs restored by the new daemon.
+  async sendState(): Promise<void> {
+    await Promise.all([...this.holders].map((h) => new Promise<void>((resolve) => {
+      const { bind, toolScopeSpec, subscriptions } = h.live.session;
+      const timer = setTimeout(resolve, 500);
+      h.socket.write(JSON.stringify({ grip: 'state', state: { bind, tools: toolScopeSpec, subscriptions } }) + '\n', () => { clearTimeout(timer); resolve(); });
+    })));
+  }
 
   constructor(private path: string, private bridge: PluginBridge) {
     this.server = createServer((socket) => {
@@ -21,8 +56,16 @@ export class IpcServer {
       // frame ahead of MCP traffic. Applied to this session so the agent is
       // routed to its file without ever calling a tool. Set before connect()
       // so it's ready when the transport starts reading.
+      const holder: Holder = { socket, live, acked: () => {} };
       transport.onControl = (msg) => {
-        if (msg.grip === 'bind' && typeof msg.target === 'string') {
+        if (msg.grip === 'hold-capable') {
+          this.holders.add(holder);
+          live.session.holdsOnRestart = true;
+        } else if (msg.grip === 'holding') {
+          holder.acked();
+        } else if (msg.grip === 'restore') {
+          restoreSession(live.session, msg.state);
+        } else if (msg.grip === 'bind' && typeof msg.target === 'string') {
           this.bridge.bindFromLaunch(msg.target, live.session);
         } else if (msg.grip === 'tools' && typeof msg.value === 'string') {
           live.session.toolScopeSpec = msg.value;
@@ -33,6 +76,7 @@ export class IpcServer {
       const cleanup = (reason: string) => {
         if (cleaned) return;
         cleaned = true;
+        this.holders.delete(holder);
         destroySession(live);
         process.stderr.write(`[grip] ipc client gone (${live.session.id.slice(0, 8)}) ${reason}\n`);
       };

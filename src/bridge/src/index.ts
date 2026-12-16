@@ -11,10 +11,10 @@ import { openSync, writeSync, closeSync, writeFileSync, unlinkSync, existsSync, 
 import { connect } from 'node:net';
 import { PluginBridge } from './ws-server.js';
 import { BRIDGE_VERSION } from './types.js';
-import { activeSessionCount } from './mcp-server.js';
+import { activeSessionCount, beginDraining, runningToolCalls } from './mcp-server.js';
 import { IpcServer } from './ipc-server.js';
 import { HttpServer } from './http-server.js';
-import { runProxy } from './proxy.js';
+import { runProxy, holdPending, failHeld } from './proxy.js';
 import { isUpdateCli, runUpdateCli } from './update-cli.js';
 import { isPairCli, runPairCli } from './pair-cli.js';
 import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
@@ -244,7 +244,7 @@ async function runDaemon(bridge: PluginBridge) {
   if (foreignGuard) { setForeignGuard(foreignGuard); wireForeignToBridge(bridge, foreignGuard); foreignGuard.start(); }
   // <<< phase 2B
   startUpdateChecks();
-  setRestartHook(() => restartDaemon(ipc, http, bridge), isManagedInstall());
+  setRestartHook(() => { void restartDaemon(ipc, http, bridge); }, isManagedInstall());
   // On a stale or missing private runtime (a fresh bridge that pins a newer Node, an install from before
   // the runtime existed) fetch it in the background; a supervised daemon then restarts onto it.
   if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
@@ -253,7 +253,7 @@ async function runDaemon(bridge: PluginBridge) {
     if (runtimeState() !== 'current') {
       ensureRuntime({ log: (l) => process.stderr.write(`[grip] runtime: ${l}\n`) }).then((r) => {
         if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
-        if (r === 'installed' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) restartDaemon(ipc, http, bridge);
+        if (r === 'installed' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) void restartDaemon(ipc, http, bridge);
       }).catch((e) => process.stderr.write(`[grip] runtime: not installed (${(e as Error).message}); staying on this Node\n`));
     }
   }
@@ -379,8 +379,13 @@ async function runDaemon(bridge: PluginBridge) {
 //    replacement waits briefly for :7777 (GRIP_RESTART_WAIT) because the WS
 //    bind is the single-instance lock. Shims also reconnect on their own
 //    (proxy.ts -> ensureDaemon) and would spawn from this same path.
-function restartDaemon(ipc: IpcServer, http: HttpServer, bridge: PluginBridge) {
+async function restartDaemon(ipc: IpcServer, http: HttpServer, bridge: PluginBridge) {
   process.stderr.write('[grip] update installed; restarting daemon\n');
+  beginDraining();
+  await ipc.announceRestart();                      // shims that can, keep new calls back from here
+  for (let i = 0; i < 50 && runningToolCalls() > 0; i++) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 100));     // let the last answers leave
+  await ipc.sendState();
   try { ipc.close(); } catch {}
   try { http.close(); } catch {}
   try { bridge.close(); } catch {}
@@ -438,8 +443,12 @@ async function ensureDaemon(): Promise<boolean> {
 
 async function runShim() {
   while (true) {
+    // An announced restart: give the replacement a moment before starting a daemon of our own, which could
+    // otherwise take the port from a supervised one.
+    for (let i = 0; holdPending() && i < 50 && !(await probeDaemon()); i++) await new Promise((r) => setTimeout(r, 200));
     const up = await ensureDaemon();
     if (!up) {
+      failHeld();
       // Couldn't reach or start a daemon. Surface a typed startup error on
       // stdout so the MCP client fails loudly instead of hanging, then exit.
       process.stdout.write(JSON.stringify({
