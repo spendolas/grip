@@ -46,7 +46,8 @@ let present = true;
 const load = () => ({ running: running(), files: present ? [FILE] : [] });
 const co = new RestartCoordinator(CFG, '0.16.1');
 let doneAt = null; let how = null; let cut = 0; let back = null;
-const slots = createToastSlots((file, text, button, onEnd) => {
+const slots = createToastSlots((file, raw, button, onEnd) => {
+  const text = raw.replace(/after \\d+ minutes/, 'after 30 minutes');   // compressed run, real wording
   L('toast "' + text + '"' + (button ? ' [' + button + ']' : ''));
   const opts = { timeout: button ? Infinity : (/updating to/.test(text) ? 10000 : 6000), onDequeue: (r) => { onEnd(r); } };
   if (button) opts.button = { text: button, action: () => true };
