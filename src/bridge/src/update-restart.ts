@@ -75,7 +75,7 @@ export const TEXT = {
   back: (v: string) => `${RESULT_EMOJI.ok} Grip is back on ${v}.`,
   cut: (n: number) => `${RESULT_EMOJI.warn} Grip restarted now and cut ${calls(n)}. Those agents may need to retry.`,
   closed: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. You closed the notification. Grip stays on ${cur}.`,
-  noWindow: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. Figma was closed. Grip stays on ${cur}.`,
+  noWindow: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. The Figma window was closed. Grip stays on ${cur}.`,
   gaveUp: (min: number) => `${RESULT_EMOJI.warn} Gave up waiting after ${min} minutes. Click update to try again.`,
   failed: (reason: string) => `${RESULT_EMOJI.warn} Grip could not update: ${reason}. Click update to try again.`,
 };

@@ -138,7 +138,7 @@ const EVENTS = [
 
 const TEXTS = [
   ['Waiting, calls running', TEXT.waiting(NEW, 2, '...')], ['Waiting, nothing running', TEXT.waiting(NEW, 0, '...')], ['Question', TEXT.confirm(2)], ['Updating', TEXT.updating(NEW, '...')],
-  ['Done', TEXT.back(NEW)], ['Done, calls cut', TEXT.cut(2)], ['You closed it', TEXT.closed(CUR)], ['Figma was closed', TEXT.noWindow(CUR)], ['Gave up', TEXT.gaveUp(30)], ['Install failed', TEXT.failed('<reason>')],
+  ['Done', TEXT.back(NEW)], ['Done, calls cut', TEXT.cut(2)], ['You closed it', TEXT.closed(CUR)], ['Window was closed', TEXT.noWindow(CUR)], ['Gave up', TEXT.gaveUp(30)], ['Install failed', TEXT.failed('<reason>')],
   ['Button', BUTTON_UPDATE], ['Button on the question', BUTTON_CONFIRM],
 ];
 

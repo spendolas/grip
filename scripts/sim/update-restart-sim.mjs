@@ -1,83 +1,87 @@
-// Prints a Grip run_script body (install the library once as globalThis.__RC, see below) that drives the REAL RestartCoordinator (src/bridge/src/update-restart.ts, compiled
+// Prints a Grip run_script body that drives the REAL RestartCoordinator (src/bridge/src/update-restart.ts, compiled
 // to src/bridge/dist) inside Figma, with compressed times and a scripted fake agent load. Toasts are real Figma
-// toasts; the button action and onDequeue reasons feed the coordinator; our own replacements are never a user close
-// (createToastSlots). Nothing in the Figma document is touched.
+// toasts; button clicks and closes feed the coordinator. Nothing in the Figma document is touched.
 //
-//   node scripts/sim/update-restart-sim.mjs <scenario> > body.js     (then pass body.js's text to Grip run_script)
 //   node scripts/sim/update-restart-sim.mjs --list
+//   node scripts/sim/update-restart-sim.mjs --lib          (run_script once: installs globalThis.__RC)
+//   node scripts/sim/update-restart-sim.mjs <n>            (run_script with timeoutMs 120000, one ending at a time)
 //
-// Needs `npm run build` first (reads src/bridge/dist/update-restart.js). Compressed: cap 30 s, quiet 5 s,
-// give-up 90 s, confirm 10 s; the countdown text still counts m:ss. Run each scenario with run_script timeoutMs 120000.
-import { readFileSync } from 'node:fs';
+// Needs `npm run build` first. Compressed: quiet 5 s, give-up 90 s, confirm 10 s, no-window grace 5 s.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const lib = readFileSync(join(here, '../../src/bridge/dist/update-restart.js'), 'utf8')
-  .replace(/^export\s+/gm, '').replace(/^\/\/# sourceMappingURL.*$/gm, '');
+const lib = () => readFileSync(join(here, '../../src/bridge/dist/update-restart.js'), 'utf8')
+  .replace(/^export\s+/gm, '').replace(/^\/\/.*$/gm, '');
 
 const FOREVER = 1e9;
-// `calls`: scripted agent load, ms since the click. `do`: what the person at the screen is asked to do.
-export const SCENARIOS = {
-  A: { path: 1, title: 'idle at the click', calls: [], do: 'nothing: the update should go through at once' },
-  B: { path: 2, title: 'busy 20 s, ends inside the countdown', calls: [[0, 20000]], do: 'nothing: leave the toast alone' },
-  C: { path: 3, title: 'busy past the cap, then quiet', calls: [[0, 40000]], do: 'nothing: toast turns into "when it is idle", then installs ~5 s after the call ends' },
-  D: { path: 5, title: 'busy forever (give up)', calls: [[0, FOREVER]], do: 'nothing: leave the toast alone for 90 s' },
-  E: { path: 7, title: 'Update now, then Yes', calls: [[0, FOREVER], [0, FOREVER]], do: 'click "Update now", then click "Yes, restart now"' },
-  F: { path: '8b', title: 'Update now, then ignore the confirm', calls: [[0, FOREVER]], do: 'click "Update now", then do nothing for 10 s; then close the toast by hand (X)' },
-  G: { path: '6a', title: 'close the toast in the countdown', calls: [[0, FOREVER]], do: 'close the toast by hand (X), do not click the button' },
-  H: { path: 4, title: 'a new call arrives in the quiet window', calls: [[0, 36000], [38000, 42000]], do: 'nothing: install should come ~5 s after the SECOND call ends' },
-  I: { path: '8a', title: 'Update now, then close the confirm', calls: [[0, FOREVER]], do: 'click "Update now", then close the confirm toast (X): countdown should come back; then close that too' },
-  J: { path: '7 (while pending)', title: 'Update now while pending', calls: [[0, FOREVER]], do: 'wait until the toast says "when it is idle" (~30 s), click "Update now", then "Yes, restart now"' },
+// calls: fake agent load, [start, end] ms since the click. script: things that happen without you.
+export const ENDINGS = {
+  1: { title: 'nothing running', calls: [], do: 'nothing' },
+  2: { title: 'busy, then quiet', calls: [[0, 12000]], do: 'nothing' },
+  3: { title: 'Update now, then Yes', calls: [[0, FOREVER], [0, FOREVER]], do: 'click "Update now", then "Yes, restart now"' },
+  4: { title: 'Update now, then not answering', calls: [[0, 40000]], do: 'click "Update now", then leave the question alone' },
+  5: { title: 'you close the toast', calls: [[0, FOREVER]], do: 'close the toast by hand, do not click the button' },
+  6: { title: 'never quiet, gives up', calls: [[0, FOREVER]], do: 'nothing for 90 s' },
+  7: { title: 'plugin window replaced', calls: [[0, 18000]], do: 'nothing', script: [[6000, 'gone'], [8000, 'join']] },
+  8: { title: 'Figma closed, then reopened', calls: [[0, FOREVER]], do: 'nothing', script: [[5000, 'gone'], [15000, 'join']] },
+  9: { title: 'install fails', calls: [[0, 8000]], do: 'nothing', fail: 'disk is full' },
 };
 
-const thin = process.argv.includes('--thin');   // runner only: expects globalThis.__RC (the library) to be installed already
-const name = process.argv[2];
-if (!name || name === '--list') { for (const [k, s] of Object.entries(SCENARIOS)) console.log(`${k}: ${s.title}. You: ${s.do}`); process.exit(0); }
-const sc = SCENARIOS[name];
-if (!sc) { console.error('unknown scenario ' + name); process.exit(1); }
+const arg = process.argv[2];
+if (!arg || arg === '--list') { for (const [k, s] of Object.entries(ENDINGS)) console.log(`${k}: ${s.title}. You: ${s.do}`); process.exit(0); }
+if (arg === '--lib') { writeFileSync(1, `globalThis.__RC = (function () {\n${lib()}\nreturn { RestartCoordinator, createToastSlots, BackNotifier };\n})();\nreturn Object.keys(globalThis.__RC);\n`); process.exit(0); }
+const sc = ENDINGS[arg];
+if (!sc) { console.error('unknown ending ' + arg); process.exit(1); }
 
-process.stdout.write(`${thin ? 'const { RestartCoordinator, createToastSlots, BackNotifier } = globalThis.__RC;' : lib}
-const SCEN = ${JSON.stringify({ name, ...sc })};
-const CFG = { countdownMs: 30000, quietMs: 5000, giveUpMs: 90000, confirmMs: 10000, dotsMs: 700, heraldMs: 3000 };
+process.stdout.write(`const { RestartCoordinator, createToastSlots, BackNotifier } = globalThis.__RC;
+const SC = ${JSON.stringify(sc)};
+const CFG = { quietMs: 5000, giveUpMs: 90000, confirmMs: 10000, dotsMs: 700, heraldMs: 3000, graceMs: 5000 };
 const FILE = 'Plugin Dev';
 const log = []; const t0 = Date.now(); const el = () => Date.now() - t0;
 const L = (e) => log.push({ t: el(), event: e });
-const running = () => SCEN.calls.filter(([a, b]) => el() >= a && el() < b).length;
-const load = () => ({ running: running(), files: [FILE] });
+const running = () => SC.calls.filter(([a, b]) => el() >= a && el() < b).length;
+let present = true;
+const load = () => ({ running: running(), files: present ? [FILE] : [] });
 const co = new RestartCoordinator(CFG, '0.16.1');
-let over = false; let result = null; let tickTimer = null; let settle = 300; let cutCalls = 0;
+let doneAt = null; let how = null; let cut = 0; let back = null;
 const slots = createToastSlots((file, text, button, onEnd) => {
-  L('toast "' + text + '" [' + button + ']');
-  return figma.notify(text, Object.assign({ timeout: button ? Infinity : (/back on|restarted now/.test(text) ? 5000 : 10000), onDequeue: (r) => { L('toast ended: ' + r); onEnd(r); } }, button ? { button: { text: button, action: () => true } } : {}));
+  L('toast "' + text + '"' + (button ? ' [' + button + ']' : ''));
+  const opts = { timeout: button ? Infinity : (/updating to/.test(text) ? 10000 : 6000), onDequeue: (r) => { onEnd(r); } };
+  if (button) opts.button = { text: button, action: () => true };
+  return figma.notify(text, opts);
 }, (ev) => { L('USER ' + ev.type); handle(co.event(ev, load(), el())); });
 function handle(intents) {
   for (const i of intents) {
-    if (i.kind === 'toast') { slots.apply(i); continue; }
-    if (i.kind === 'clear-toasts') { slots.apply(i); continue; }
-    L('intent ' + i.kind + (i.kind === 'restart-now' ? ' cut=' + i.cut : i.kind === 'done' ? ' ' + i.how : i.kind === 'notice' ? ' "' + i.text + '"' : ''));
-    if (i.kind === 'notice') figma.notify(i.text, { timeout: 5000 });
-    if (i.kind === 'restart-now') {
-      cutCalls = i.cut;
-      // Stands in for the real restart: the NEW daemon would greet each file once, here after a fake 1 s restart.
-      settle = 1000 + 5500;
-      setTimeout(() => { L('(sim) daemon restarted; new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0', cut: cutCalls }).hello(FILE)) slots.apply(t); }, 1000);
-    }
-    if (i.kind === 'done') { over = true; result = i.how; }
+    if (i.kind === 'toast' || i.kind === 'clear-toasts' || i.kind === 'drop-toast') { slots.apply(i); continue; }
+    L(i.kind + (i.kind === 'restart-now' ? ' cut=' + i.cut : i.kind === 'done' ? ' ' + i.how : ''));
+    if (i.kind === 'install-now') handle(co.event(SC.fail ? { type: 'install-failed', reason: SC.fail } : { type: 'installed' }, load(), el()));
+    if (i.kind === 'restart-now') { cut = i.cut; back = el() + 1000; }
+    if (i.kind === 'done') { how = i.how; doneAt = el(); }
   }
 }
-L('click on the strip; load=' + running());
+const script = (SC.script || []).slice();
+L('click update; calls running: ' + running());
 handle(co.start('0.17.0', load(), el()));
 await new Promise((resolve) => {
   const step = () => {
-    if (over || el() > 112000) return resolve();
+    while (script.length && el() >= script[0][0]) {
+      const what = script.shift()[1];
+      L('(sim) window ' + (what === 'gone' ? 'gone' : 'back'));
+      present = what !== 'gone';
+      handle(co.event({ type: what === 'gone' ? 'window-gone' : 'window-joined', file: FILE }, load(), el()));
+    }
+    if (back !== null && el() >= back) { back = null; L('(sim) new daemon says hello'); for (const t of new BackNotifier('0.17.0', { version: '0.17.0', cut }).hello(FILE)) slots.apply(t); }
     handle(co.tick(load(), el()));
-    tickTimer = setTimeout(step, 700);
+    if ((doneAt !== null && !script.length && el() > doneAt + 7500) || el() > 115000) return resolve();
+    setTimeout(step, 700);
   };
   step();
 });
-if (!over) slots.apply({ kind: 'clear-toasts' });
-if (!over) L('sim stopped at its own time limit (' + co.state + ')');
-await new Promise((r) => setTimeout(r, settle));
-return { scenario: SCEN.name + ': ' + SCEN.title, result, state: co.state, log };
+slots.apply({ kind: 'clear-toasts' });
+const toasts = log.filter((e) => e.event.startsWith('toast '));
+const plain = (s) => s.replace(/\\.+"/, '"').replace(/\\.{2,}/g, '');
+const seen = []; for (const e of toasts) { const k = plain(e.event); if (!seen.some((x) => x.k === k)) seen.push({ k, t: e.t }); }
+return { ending: SC.title, how, firstSeen: seen.map((x) => x.t + ' ' + x.k), events: log.filter((e) => !e.event.startsWith('toast ')).map((e) => e.t + ' ' + e.event) };
 `);
