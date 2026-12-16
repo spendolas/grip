@@ -1538,7 +1538,19 @@ export function readDaemonPlugins(): PluginInfo[] | null {
 // if it is alive AND its command line is `...grip-bridge... --daemon`. Any doubt
 // -> skip and say why. Supervised daemons (Login Item / systemd) come back on
 // their own; stdio ones are re-spawned by the next shim reconnect.
+// The front (front.ts) holds agents' direct connections and outlives daemon restarts; a reinstall or rollback
+// stops it too, or it would stay on the old code. Same proof as for the daemon: the command line.
+function stopFront(): void {
+  try {
+    const pid = Number(readFileSync(`${statusFilePath()}.front`, 'utf8'));
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return;
+    const cmd = processCommandLine(pid);
+    if (cmd && cmd.includes('grip-bridge') && /(^|\s)--front(\s|$)/.test(cmd)) process.kill(pid, 'SIGTERM');
+  } catch { /* none running */ }
+}
+
 export function stopRunningDaemon(): { stopped: boolean; note: string } {
+  stopFront();
   let pid: number;
   try {
     const j = JSON.parse(readFileSync(statusFilePath(), 'utf8'));

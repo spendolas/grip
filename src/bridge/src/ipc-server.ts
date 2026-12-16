@@ -61,6 +61,8 @@ export class IpcServer {
         if (msg.grip === 'hold-capable') {
           this.holders.add(holder);
           live.session.holdsOnRestart = true;
+          // From here on, confirm each request as it arrives, so the shim never waits on one we did not get.
+          socket.write(JSON.stringify({ grip: 'confirms' }) + '\n');
         } else if (msg.grip === 'holding') {
           holder.acked();
         } else if (msg.grip === 'restore') {
@@ -104,6 +106,11 @@ export class IpcServer {
 
       live.server.connect(transport).then(
         () => {
+          const deliver = transport.onmessage;
+          transport.onmessage = (m) => {
+            if (live.session.holdsOnRestart && 'id' in m && 'method' in m) socket.write(JSON.stringify({ grip: 'got', id: m.id }) + '\n');
+            deliver?.(m);
+          };
           process.stderr.write(`[grip] ipc client attached (${live.session.id.slice(0, 8)})\n`);
         },
         (err: Error) => {
