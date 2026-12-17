@@ -15,7 +15,7 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 |---|---|---|
 | Read one or a few layers | `get_node` / `get_nodes` with `detail:'lean'` (names, structure) or `'standard'`, or `properties:[...]` | lean about 0.1 ms per layer, standard about 2 ms; a default full read is 3.6 ms per layer |
 | Find layers by type or name | `find_with_criteria` / `search_nodes` | 13 ms for 377 layers; a callback `findAll` costs 25 us per layer |
-| Find a component or component set | `get_components` (current page; `scope`, `pageIds`, or `allPages:true` in pieces) | one page at a time |
+| Find a component or component set | `get_components` (current page; `pages:["Icons","Buttons"]`, `scope`, or `allPages:true` in pieces) | one page at a time |
 | Ask several questions of one frame (font sizes, colours, unstyled layers, counts, paths) | `snapshot {nodeId, where, groupBy, stat}` | one read (lean 0.2 ms per layer, standard 2 ms), then 3 to 10 ms per question |
 | Change the same property on many layers | `map_nodes {query, set}` | 40 changes in 16 ms; one at a time 188 ms |
 | Create many layers | `create_tree` | one call, one undo step, up to 2000 layers |

@@ -162,7 +162,7 @@ All local variable collections + variables.
 
 ### `get_components`
 Local components + component sets of the current page, or of what you name.
-- Params: `scope` (subtree nodeId), `pageIds`, `allPages`, `maxResults` (default 500), `pageCursor`/`nodeCursor` (resume), `includePropertyDefinitions` (default true only with `scope`/`pageIds`).
+- Params: `scope` (subtree nodeId), `pages` (names or ids, several at once), `pageIds`, `allPages`, `maxResults` (default 500), `pageCursor`/`nodeCursor` (resume), `includePropertyDefinitions` (default true only with `scope`/`pageIds`).
 - A scan that runs out of time (8 s) or results returns `partial:true`, `pages.remaining[]`, `nextPageCursor`/`nextNodeCursor` and a `hint`.
 - Returns: `{ components: [...], sets: [...] }` with `id`, `name`, `description`, `key`, `remote`, `documentationLinks`, `componentPropertyDefinitions`.
 
@@ -170,6 +170,7 @@ Local components + component sets of the current page, or of what you name.
 Find nodes by combination of filters. Paginated. When `type` is given it uses the native typed index (`findAllWithCriteria`) as the candidate set — fast even on huge pages (a name+type query that once timed out at 60s returns in <1s); prefer passing `type` (and `pageId`/`scope` to bound it) rather than a name-only search across all types.
 - Params (any combination):
   - `pageId` — limit to one page (default current).
+  - `pages` — several pages by name or id.
   - `scope` — limit to subtree under a nodeId.
   - `allPages` — search every page, loading them one at a time. Every search is time-budgeted per call (`timeBudgetMs`, default and max 8 s; `maxPages` bounds it too). When it stops early the result is `partial`/incomplete and carries `pages` (`total`, `searchedThrough`, `complete`, `remaining[]` first 25 `{id,name}`, `remainingCount`), `nextPageCursor`/`nextNodeCursor` and a `hint` with the exact cursor to resume. Figma's thread yields between pages.
   - `name` — case-insensitive substring on node names.

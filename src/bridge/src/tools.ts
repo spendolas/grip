@@ -504,11 +504,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_components',
-    description: 'Components/sets of the current page; scope, pageIds or allPages for more.',
-    detail: 'Returns {components, sets}. Scope: scope (subtree) > pageIds > allPages > current page. Property definitions come by default only with scope/pageIds (includePropertyDefinitions overrides). maxResults default 500. A scan that runs out of time or results returns partial:true, pages{remaining[]} and nextPageCursor/nextNodeCursor: pass them back as pageCursor/nodeCursor.',
+    description: 'Components/sets of the current page; pages (names), scope or allPages.',
+    detail: 'Returns {components, sets}. Scope: scope (subtree) > pages (page names or ids) > pageIds > allPages > current page. Pages are searched one at a time and Figma is released between them. Property definitions come by default only with scope/pageIds (includePropertyDefinitions overrides). maxResults default 500. A scan that runs out of time or results returns partial:true, pages{remaining[]} and nextPageCursor/nextNodeCursor: pass them back as pageCursor/nodeCursor.',
     schema: z.object({
       includePropertyDefinitions: z.boolean().optional(),
       scope: z.string().optional(),
+      pages: z.array(z.string()).optional(),
       pageIds: z.array(z.string()).optional(),
       allPages: z.boolean().optional(),
       maxResults: z.number().int().positive().optional(),
@@ -524,6 +525,7 @@ export const TOOLS: ToolDef[] = [
       "Scope precedence: scope=<nodeId subtree> > pageIds=[<pageId>,…] (loads ONLY those pages — batch 5–10/call to search a big multi-page file without loadAllPagesAsync timing out) > allPages (lazily loads pages one at a time as it reaches them — never loadAllPagesAsync; add maxPages=N [+pageCursor, default 0] to bound pages loaded per call and get nextPageCursor back, auto-iterating a 97-page file in bounded calls) > pageId (one page) > current page. every search is time-budgeted per call (timeBudgetMs, default and cap 8000): if the budget trips mid-run it returns `partial:true`, `pages` ({total, searchedThrough, complete, remaining[], remainingCount,}), a `hint` and `nextPageCursor`/`nextNodeCursor` (feed both back to resume — nextNodeCursor resumes mid-page when a typed search was mid-way through a page's findAllWithCriteria results; an untyped page is atomic and resumes at its start) instead of the whole request timing out, so one pathological page can't take down the request. Predicates AND together and filter during the plugin's walk (only matches returned), riding the findAllWithCriteria fast path when `type` is set. fillType: match if any fill paint is SOLID|IMAGE|VIDEO|SHADER|GRADIENT_LINEAR|GRADIENT_RADIAL|GRADIENT_ANGULAR|GRADIENT_DIAMOND, or GRADIENT for any gradient subtype (guards figma.mixed). hasStyle:true → nodes with any bound style (fill/stroke/text/effect/grid StyleId). hasBoundVariable:true → nodes with >=1 boundVariables entry. fillHex matches any SOLID fill (#RRGGBB). Passing `properties` (array of field names) returns those serialized fields per match instead of just {id,name,type,parentId} — bounded to the returned slice (not the full match set) — so 'find X, show its Y' is one call instead of search_nodes then get_nodes.",
     schema: z.object({
       pageId: z.string().optional(),
+      pages: z.array(z.string()).optional(),
       pageIds: z.array(z.string()).optional(),
       scope: z.string().optional(),
       allPages: z.boolean().optional(),
@@ -1659,6 +1661,7 @@ function baseInputSchema(name: string): Record<string, unknown> {
         properties: {
           includePropertyDefinitions: { type: 'boolean' },
           scope: { type: 'string' },
+          pages: { type: 'array', items: { type: 'string' }, description: 'Page names or ids' },
           pageIds: { type: 'array', items: { type: 'string' } },
           allPages: { type: 'boolean' },
           maxResults: { type: 'integer' },
@@ -1673,6 +1676,7 @@ function baseInputSchema(name: string): Record<string, unknown> {
         properties: {
           pageId: { type: 'string' },
           pageIds: { type: 'array', items: { type: 'string' }, description: 'Search ONLY these pages (loads just them; batch 5-10/call for big multi-page files instead of allPages)' },
+          pages: { type: 'array', items: { type: 'string' }, description: 'Search ONLY these pages, by name or id' },
           scope: { type: 'string', description: 'Subtree root nodeId' },
           maxPages: { type: 'integer', description: 'With allPages: bound pages loaded per call; returns nextPageCursor if more remain (auto-iterate a big file without loading all)' },
           pageCursor: { type: 'integer', description: 'With allPages+maxPages: resume from this page index (feed back nextPageCursor)' },

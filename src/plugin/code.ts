@@ -1464,7 +1464,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
     }
     case 'get_components': {
       const roots = await scanRootsFor(params);
-      const scoped = Boolean(params.scope || params.pageIds || params.pageId);
+      const scoped = Boolean(params.scope || params.pages || params.pageIds || params.pageId);
       const wantDefs = params.includePropertyDefinitions ?? scoped;
       const max = typeof params.maxResults === 'number' && params.maxResults > 0 ? params.maxResults : 500;
       const components: any[] = [];
@@ -1484,7 +1484,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return {
         components, sets,
         ...scanReport(roots as any, r),
-        ...(currentOnly ? { searched: { id: figma.currentPage.id, name: figma.currentPage.name }, note: 'Current page only. For more, pass pageIds (see list_pages) or allPages:true, which returns in pieces.' } : {}),
+        ...(currentOnly ? { searched: { id: figma.currentPage.id, name: figma.currentPage.name }, note: 'Current page only. For more, pass pages:[names or ids] (otherPages lists some) or allPages:true, which returns in pieces.', otherPages: figma.root.children.filter((p) => p.id !== figma.currentPage.id).slice(0, 50).map((p) => p.name) } : {}),
       };
     }
     case 'search_nodes': {
@@ -4163,6 +4163,7 @@ function countNodes(p: PageNode): number {
 // it yields, stops on a time budget, and says where to resume.
 const SCAN_BUDGET_MS = 8000;   // under every bridge budget, so a scan never ends as a timeout
 const SCAN_CHECK_EVERY = 256;
+const SCAN_PAGE_RELEASE_MS = 100;   // a page that held the thread this long is followed by a real release
 
 interface ScanLimit { deadline: number; over(): boolean }
 function createScanLimit(budgetMs: number = SCAN_BUDGET_MS, now: () => number = Date.now): ScanLimit {
@@ -4187,8 +4188,15 @@ async function scanRoots(roots: BaseNode[], visit: (n: any) => unknown, opts: Sc
   let pi = Math.max(0, opts.page ?? 0);
   let skip = Math.max(0, opts.node ?? 0);
   let scanned = 0;
+  let heldSince = Date.now();
   for (; pi < roots.length; pi++, skip = 0) {
     const root = roots[pi] as any;
+    // Give the thread back between pages. Quick pages are batched: a backgrounded plugin's
+    // timers are slowed to about a second each, which would cost more than the pages do.
+    if (Date.now() - heldSince >= SCAN_PAGE_RELEASE_MS) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      heldSince = Date.now();
+    }
     if (root.type === 'PAGE' && root.loadAsync) await root.loadAsync();
     await opts.yieldNow();
     let list: any[] | null = null;
@@ -4256,9 +4264,23 @@ function requireWholeFile(params: any, tool: string, instead: string): void {
   throw new Error(`whole_file_scan_refused: ${tool} searches the whole file in one Figma call that cannot be interrupted and can freeze a big file for minutes. Prefer ${instead}. If you really need every page, pass wholeFile:true.`);
 }
 
-// The roots a scan covers: scope (subtree) > pageIds > pageId > allPages > current page.
+// Pages named by the caller, by id or by name (exact, else ignoring case). Two pages can share a name: both count.
+function pagesNamed(wanted: string[]): PageNode[] {
+  const all = figma.root.children;
+  const out: PageNode[] = [];
+  for (const w of wanted) {
+    let hit = all.filter((p) => p.id === w || p.name === w);
+    if (!hit.length) hit = all.filter((p) => p.name.trim().toLowerCase() === w.trim().toLowerCase());
+    if (!hit.length) throw new Error(`Page not found: "${w}". Pages are: ${all.slice(0, 40).map((p) => `"${p.name}"`).join(', ')}${all.length > 40 ? `, and ${all.length - 40} more (list_pages)` : ''}`);
+    for (const p of hit) if (out.indexOf(p) < 0) out.push(p);
+  }
+  return out;
+}
+
+// The roots a scan covers: scope (subtree) > pages (names or ids) > pageIds > pageId > allPages > current page.
 async function scanRootsFor(params: any): Promise<BaseNode[]> {
   if (params.scope) { const n = await getNode(params.scope); refuseDocument(n); return [n]; }
+  if (Array.isArray(params.pages) && params.pages.length) return pagesNamed(params.pages.map(String));
   const ids: string[] = Array.isArray(params.pageIds) && params.pageIds.length ? params.pageIds.map(String) : params.pageId ? [String(params.pageId)] : [];
   if (ids.length) {
     const out: BaseNode[] = [];

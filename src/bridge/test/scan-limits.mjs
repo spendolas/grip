@@ -75,6 +75,23 @@ const call = async (method, params = {}) => JSON.parse(JSON.stringify(await ctx.
   assert.strictEqual(next.sets.length, 1);
 }
 
+// several pages by name, and the thread is released after a slow page
+{
+  perNode = 0;
+  let r = await call('get_components', { pages: ['b', 'A'] });
+  assert.deepStrictEqual([r.components.length, r.sets.length], [1, 1]);
+  assert.ok(!r.note);
+  await assert.rejects(ctx.handle('get_components', { pages: ['Nope'] }), /Page not found: "Nope".*"A", "B"/s);
+  r = await call('search_nodes', { pages: ['B'], type: 'COMPONENT_SET' });
+  assert.strictEqual(r.total, 1);
+  let released = false;
+  const limit = { over: () => false };
+  const order = [];
+  setTimeout(() => { released = true; }, 0);
+  await ctx.scanRoots([pageA, pageB], (n) => { if (n.id === 'a:0') clock += 500; if (n.id === 'b:0') order.push(released); }, { limit, yieldNow: async () => {} });
+  assert.deepStrictEqual(order, [true], 'a macrotask ran between the two pages');
+}
+
 // search_nodes: an untyped search is budgeted (it used to walk without stopping)
 {
   perNode = 100;
