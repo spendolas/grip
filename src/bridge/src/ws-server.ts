@@ -325,6 +325,13 @@ const SLOW_METHOD_TIMEOUT_MS: Record<string, number> = {
   // first — heavy page = slow. (get_selection is current-page only, stays fast.)
   get_node: PAGE_TIMEOUT_MS,
   get_nodes: PAGE_TIMEOUT_MS,
+  // Scans that stop themselves after a time budget (plugin, grip:scan): the ceiling only covers
+  // the one native call they cannot interrupt.
+  get_components: SCAN_TIMEOUT_MS,
+  replace_text: SCAN_TIMEOUT_MS,
+  // wholeFile:true native searches.
+  get_instances: SCAN_TIMEOUT_MS,
+  get_style_consumers: SCAN_TIMEOUT_MS,
 };
 // Busy guard. The plugin runs on Figma's single main thread; a synchronous
 // run_script loop wedges it and CANNOT be preempted from here. Instead of

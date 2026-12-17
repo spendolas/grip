@@ -318,6 +318,7 @@ export async function copyBetweenFiles(
   const fontCheck = fonts.length ? await on<any>(tgt.sessionId, 'copy_check', { fonts }) : { missingFonts: [] };
 
   const inv: Inventory = check.inventory ?? { styles: [], variables: [] };
+  if ((inv as { componentsComplete?: boolean }).componentsComplete === false) warnings.push(`"${tgt.fileName}" was not searched completely for components: some may be copied although the file already has them.`);
   const modes = { styles: styleMode, variables: varMode };
   let plan = planDefinitions(exp, inv, modes);
   let cplan = planComponents(refs, compMode, inv.components ?? []);

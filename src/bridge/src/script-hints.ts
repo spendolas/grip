@@ -88,6 +88,17 @@ export function imageHint(code: string, errText: string): string | undefined {
   return undefined;
 }
 
+// Single synchronous Figma calls that can run for minutes and cannot report progress. Used to word a
+// run_script timeout. (Whole-file walks are not here: the plugin rejects those before they run.)
+const HEAVY_OPS: Array<[string, RegExp]> = [
+  ['.clone()', /\.clone\s*\(/],
+  ['.detachInstance()', /\.detachInstance\s*\(/],
+  ['flatten()', /\bfigma\.flatten\s*\(/],
+];
+export function heavyOps(code: string): string[] {
+  return HEAVY_OPS.filter(([, re]) => re.test(code)).map(([name]) => name);
+}
+
 export function classifyScript(code: string): string[] {
   const out: string[] = [];
   for (const p of SCRIPT_PATTERNS) { try { if (p.test(code)) out.push(p.id); } catch { /* a bad pattern never breaks a call */ } }
