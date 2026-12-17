@@ -84,7 +84,7 @@ export function causesEvents(method: string): boolean {
 // health, tool scope, update checks/installs, event subscriptions).
 const BRIDGE_SIDE_SAFE_TOOLS = new Set<string>([
   'list_files', 'set_active_file', 'grip_health', 'grip_diagnose',
-  'grip_capabilities', 'grip_load_tools', 'grip_update', 'subscribe',
+  'grip_capabilities', 'grip_load_tools', 'grip_update', 'subscribe', 'get_result', 'wait_idle',
 ]);
 
 // Could a tools/call of `tool` with `args` have changed the document (or done

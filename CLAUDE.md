@@ -119,6 +119,11 @@ plugin/
   ui.html (template)  120×32 status strip; auto-reconnect; busy pulse; forwards full hello
 ```
 
+## Whole-file limits and late results
+
+- **No call walks the whole file in one go.** Every growing scan goes through `scanRoots` (plugin, `grip:scan` block): one page at a time, yielding, 8 s budget, cursor on partial. The document id is not a scope (`whole_file_scan_refused`). `get_instances` / `get_style_consumers` need `wholeFile:true`. `inspectScript` rejects whole-file walks. `replace_text allPages` stops only between pages so a resume never edits twice. A single native `findAllWithCriteria` on one page cannot be interrupted. A new scan must use `scanRoots`.
+- **Late results** (`late-results.ts`): a genuine timeout records the call under `callId` (first 8 of the request id); the late reply is stored there (over the read cap: a note only), `wait_idle` / `get_result` read it, a dropped window marks it `lost`. Memory only.
+
 ## Diagnostics
 
 - `grip_health` / `grip_diagnose` — MCP tools, no plugin round-trip; return plugin versions+capabilities, event-loop lag, pending count, mem/cpu, log tail.
@@ -127,7 +132,7 @@ plugin/
 
 ## MCP tool surface
 
-159 tools. Per-tool reference lives in [`TOOLS.md`](./TOOLS.md). The default advertised scope is now `core` (~35 tools) rather than all 157; agents widen via `GRIP_TOOLS`/`?tools=` at launch, or **at runtime via the meta tool `grip_load_tools {categories?, unload?}`** (updates the session's scope + sends `tools/list_changed`; refused for scopes without `run_script`, so a read-only agent can't self-escalate; `unload` drops categories — never `core`/`meta`, `'all'` resets to core, and tools that are also in core stay; categories from `grip_capabilities`), and `run_script` reaches any tool regardless of scope. `grip_capabilities` also takes `{tool:'<name>'}` to return that single tool's relocated `detail` (the deep guidance trimmed out of the always-injected `description`). Phase 3 merged 19 clusters of "N verbs on one object" into single op-enum-dispatched tools (e.g. `table_op {op}`, `bind_to_variable {target}`, `timer {op}`) — the former per-verb tools (`table_insert_row`, `group_nodes`, `bind_paint_to_variable`, …) no longer exist as standalone TOOLS entries; call them via the merged tool's `op`/`target` discriminator. Per-op params are in `grip_capabilities {tool:'<name>'}`. Quick map:
+161 tools. Per-tool reference lives in [`TOOLS.md`](./TOOLS.md). The default advertised scope is now `core` (~35 tools) rather than all 157; agents widen via `GRIP_TOOLS`/`?tools=` at launch, or **at runtime via the meta tool `grip_load_tools {categories?, unload?}`** (updates the session's scope + sends `tools/list_changed`; refused for scopes without `run_script`, so a read-only agent can't self-escalate; `unload` drops categories — never `core`/`meta`, `'all'` resets to core, and tools that are also in core stay; categories from `grip_capabilities`), and `run_script` reaches any tool regardless of scope. `grip_capabilities` also takes `{tool:'<name>'}` to return that single tool's relocated `detail` (the deep guidance trimmed out of the always-injected `description`). Phase 3 merged 19 clusters of "N verbs on one object" into single op-enum-dispatched tools (e.g. `table_op {op}`, `bind_to_variable {target}`, `timer {op}`) — the former per-verb tools (`table_insert_row`, `group_nodes`, `bind_paint_to_variable`, …) no longer exist as standalone TOOLS entries; call them via the merged tool's `op`/`target` discriminator. Per-op params are in `grip_capabilities {tool:'<name>'}`. Quick map:
 
 **Bridge-side (no plugin round-trip):**
 - `list_files`, `set_active_file` — multi-file session routing. `on_file {file, tool, args}` aims ONE call at a named file without touching the bind/pin (`request()` reads `callContext.fileTarget`, resolves it with `resolveBind` on a throwaway session copy via `probeFor`, and records `servedFile` for the `grip/file` receipt); the `file` argument on `FILE_ARG_TOOLS` (run_script + reads) does the same via `withFile` in `mcp-server.ts`. Test: `test/on-file.mjs`.

@@ -2,6 +2,19 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.17.0
+
+**No call scans the whole file in one go, and a slow call is no longer a lost one.** An agent searched every page of a big file, froze the plugin, and could not tell whether to retry.
+
+- Every growing search stops after 8 s and returns what it found with a cursor to continue. `search_nodes` `timeBudgetMs` is capped at 8 s (was 55 s); untyped searches now yield.
+- `get_components` covers the current page unless you pass `scope`, `pageIds` or `allPages:true`. Property definitions come by default only with `scope`/`pageIds`.
+- `get_instances` and `get_style_consumers` need `wholeFile:true`. The document id is refused as a scope.
+- `run_script` rejects `loadAllPagesAsync`, `figma.root.find*` and `findAll` over every page.
+- A timeout error says the call is probably still running and gives a `callId`. New tools `wait_idle` and `get_result` wait for it and fetch its result.
+- The `plugin_busy` message no longer tells you to reload a healthy tab.
+
+This release changes the plugin and the bridge.
+
 ## 0.16.1
 
 **The daemon now moves onto the private Node after an update.** Updating from 0.15.x to 0.16.0 left the daemon on the system Node: the restart only happened for a supervised daemon (Login Item, systemd), and the runtime finished downloading after the new daemon had already started.

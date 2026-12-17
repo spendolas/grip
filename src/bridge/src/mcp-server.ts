@@ -363,10 +363,11 @@ export function createSession(bridge: PluginBridge): LiveSession {
       try { void server.sendLoggingMessage({ level: 'warning', logger: 'grip', data: HEAVY_WALK_WARNING }).catch(() => {}); } catch { /* best effort */ }
     }
     const res = await callContext.run(ctx, () => handleCall(name, args));
-    if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS || ctx.retryAfterMs !== undefined) {
+    if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS || ctx.retryAfterMs !== undefined || ctx.callId !== undefined) {
       const meta: Record<string, unknown> = { ...((res as any)._meta ?? {}) };
       if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS) meta['grip/queuedMs'] = ctx.queuedMs;
       if (ctx.retryAfterMs !== undefined) meta['grip/retryAfterMs'] = ctx.retryAfterMs;
+      if (ctx.callId !== undefined) meta['grip/callId'] = ctx.callId;
       (res as any)._meta = meta;
     }
     // Update notice: ONE extra text block on the first SUCCESSFUL result of
@@ -651,6 +652,12 @@ export function createSession(bridge: PluginBridge): LiveSession {
         listing = bridge.fileListing(session, otherSessions(session));
       }
       return okResult(listing);
+    }
+    if (name === 'get_result') {
+      return okResult(bridge.getResult((parsed.data as { callId: string }).callId, session));
+    }
+    if (name === 'wait_idle') {
+      return okResult(await bridge.waitIdle(session, parsed.data as { callId?: string; timeoutMs?: number }));
     }
     if (name === 'grip_measure') {
       try { return okResult(await measureScripts(parsed.data as MeasureArgs)); } catch (err) { return errorResult((err as Error).message); }

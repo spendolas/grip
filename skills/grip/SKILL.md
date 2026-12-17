@@ -15,6 +15,7 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 |---|---|---|
 | Read one or a few layers | `get_node` / `get_nodes` with `detail:'lean'` (names, structure) or `'standard'`, or `properties:[...]` | lean about 0.1 ms per layer, standard about 2 ms; a default full read is 3.6 ms per layer |
 | Find layers by type or name | `find_with_criteria` / `search_nodes` | 13 ms for 377 layers; a callback `findAll` costs 25 us per layer |
+| Find a component or component set | `get_components` (current page; `scope`, `pageIds`, or `allPages:true` in pieces) | one page at a time |
 | Ask several questions of one frame (font sizes, colours, unstyled layers, counts, paths) | `snapshot {nodeId, where, groupBy, stat}` | one read (lean 0.2 ms per layer, standard 2 ms), then 3 to 10 ms per question |
 | Change the same property on many layers | `map_nodes {query, set}` | 40 changes in 16 ms; one at a time 188 ms |
 | Create many layers | `create_tree` | one call, one undo step, up to 2000 layers |
@@ -24,6 +25,10 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | Put a local image or file into Figma | `grip_load_tools {categories:['assets']}`, then `upload_image_from_path` (returns `imageHash`), then set it as an IMAGE fill via `create_node` props or `run_script` (inside `run_script`, `importImage('/abs/path.png')` with a literal path is replaced by the hash before the script runs) | one call; `fetch` and `createImageAsync(url)` fail in the sandbox ("Failed to fetch", also for localhost) |
 
 Start with `get_page_context` (which file and page, cheap). For a big frame read `detail:'lean'` first, then read what you need in full. A result with `truncated:true` was cut at the size cap; its stubs carry ids to read next. With several files open, pin one with `set_active_file` or aim a call with `on_file`.
+
+## Search small, never the whole file at once
+
+Name a page or a frame. Start with `list_pages`, then search the pages that are likely to hold what you want. No Grip call walks the whole file in one go: `allPages:true` returns `partial:true` with a cursor (`pageCursor`, `nodeCursor`) to pass back. `get_instances` and `get_style_consumers` search the whole file in one uninterruptible Figma call and need `wholeFile:true`; prefer a scoped `search_nodes`.
 
 ## Not every tool is loaded
 
@@ -37,6 +42,10 @@ Start with `get_page_context` (which file and page, cheap). For a big frame read
 - A multi-step batch that must be atomic.
 
 When you do write one: chunk and `await yieldNow()` inside loops, use `findNodes` / `forEachNode` / `mapNodes` instead of hand-rolled walks, keep returned data small, and never a synchronous unbounded loop. Grip adds a one-line hint to a `run_script` result when a dedicated call would have done the job; take it.
+
+## When a call times out
+
+A timeout is Grip's limit, not a Figma failure: the call is probably still running and Figma cannot abort it. Never retry a change. The error carries a `callId`: call `wait_idle {callId}` until it is idle, then `get_result {callId}`, and check the document with `get_node`. On `plugin_busy`, wait the same way. For page-sized work (cloning a page, detaching or flattening a big tree) prefer `copy_between_files`, `export_node`, or split it.
 
 ## Linking Figma layers for the user
 

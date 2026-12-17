@@ -1,6 +1,6 @@
 # Grip MCP Tools
 
-159 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
+161 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
 
 **Figma Plugin API coverage:** through plugin update 143 (Nov 18, 2026) and `@figma/plugin-typings` 1.143.0. <!-- figma-api-coverage: update=143 typings=1.143.0 --> The weekly API-updates check reads the marker in this line as its baseline — bump both numbers in the same commit whenever support for newly shipped Plugin API features lands.
 
@@ -69,6 +69,16 @@ Read a subtree once, keep it in the bridge's memory, and ask the saved copy many
 - Returns `{snapshot:{nodeId, detail, nodes, ageMs, stale?, refreshed?, readMs?, cutSubtrees?}, matches, returned, rows}` (or `groups`/`stat`/`count`), plus `notes` when something limits the answer. Errors: `snapshot_unsupported` (the file's plugin predates 0.14.0: no change feed, so a copy could not be kept honest), `snapshot_too_large`, `snapshot_disabled`.
 - `grip_health.snapshotCache` shows the totals (snapshots, estimated heap, fills, hits, refills, evictions, invalidations).
 
+### `wait_idle`
+Wait for timed-out calls to finish in Figma instead of retrying them. Bridge-side.
+- Params: `callId` (optional; else every timed-out call of yours or on your file), `timeoutMs` (default 30000, max 110000).
+- Returns `{idle, waitedMs, running[], finished[]}`.
+
+### `get_result`
+The outcome of a call that timed out. Bridge-side; kept in memory for 10 minutes.
+- Params: `callId` (in the `request_timeout` / `plugin_busy` text and `_meta['grip/callId']`).
+- Returns `{callId, method, state: running|done|failed|lost|unknown, result?, error?, logs?, note?}`. Only the agent that made the call sees its result.
+
 ### `grip_measure`
 How `run_script` is being used: the share of calls matching each pattern a dedicated tool replaces. Not in the default tool set (`grip_load_tools {categories:['misc']}`).
 - Params: `since` (`'30m'`, `'24h'`, `'7d'` or an ISO time; records only), `source` (`'records'`, `'log'` or `'both'`, default both).
@@ -111,7 +121,7 @@ Enumerate pages (id, name, current) WITHOUT loading their contents — cheap eve
 
 ### `get_audit`
 One-pass document audit: counts by type, fill-source breakdown (styled vs variable-bound vs hardcoded color), fonts used, and defined styles/variables. Numbers, not trees.
-- Params: `scope` (subtree nodeId), `pageId`, `allPages`, `maxNodes` (bounds the walk).
+- Params: `scope` (subtree nodeId), `pageId`, `allPages`, `maxNodes` (bounds the walk), `timeBudgetMs` (default 8 s, max 55 s; on time-out `truncated` with `unfinished[]` pages).
 - Scope defaults to the current page if none of `scope`/`pageId`/`allPages` is given.
 
 ### `get_page`
@@ -151,8 +161,9 @@ All local variable collections + variables.
 - Returns: array of collections; variables include `description`, `scopes`, `codeSyntax`, `hiddenFromPublishing`, `key`, `remote`, `valuesByMode`. Color values emit `{ hex, opacity }`. Aliases emit `{ aliasOf: id }`. Composed colors emit `{ color: {hex,opacity}|{aliasOf}, opacity: number|{aliasOf} }`. Every collection carries `isExtension`; **extended** collections (a collection that extends another, e.g. from a library) also carry `parentVariableCollectionId`, `rootVariableCollectionId` and `variableOverrides` (`{ variableId: { extendedModeId: value } }`, values in the shapes above), and their `modes` include `parentModeId`. Extended collections list only their own variables here; the inherited ones appear under the parent.
 
 ### `get_components`
-All local components + component sets.
-- Params: `includePropertyDefinitions` (default true).
+Local components + component sets of the current page, or of what you name.
+- Params: `scope` (subtree nodeId), `pageIds`, `allPages`, `maxResults` (default 500), `pageCursor`/`nodeCursor` (resume), `includePropertyDefinitions` (default true only with `scope`/`pageIds`).
+- A scan that runs out of time (8 s) or results returns `partial:true`, `pages.remaining[]`, `nextPageCursor`/`nextNodeCursor` and a `hint`.
 - Returns: `{ components: [...], sets: [...] }` with `id`, `name`, `description`, `key`, `remote`, `documentationLinks`, `componentPropertyDefinitions`.
 
 ### `search_nodes`
@@ -160,7 +171,7 @@ Find nodes by combination of filters. Paginated. When `type` is given it uses th
 - Params (any combination):
   - `pageId` — limit to one page (default current).
   - `scope` — limit to subtree under a nodeId.
-  - `allPages` — search every page, loading them one at a time. Time-budgeted per call (`timeBudgetMs`, default 10 s, max 55 s; `maxPages` bounds it too). When it stops early the result is `partial`/incomplete and carries `pages` (`total`, `searchedThrough`, `complete`, `remaining[]` first 25 `{id,name}`, `remainingCount`, `slowPages[]` pages that took 1.5 s or more to load), `nextPageCursor`/`nextNodeCursor` and a `hint` with the exact cursor to resume. Figma's thread yields between pages.
+  - `allPages` — search every page, loading them one at a time. Every search is time-budgeted per call (`timeBudgetMs`, default and max 8 s; `maxPages` bounds it too). When it stops early the result is `partial`/incomplete and carries `pages` (`total`, `searchedThrough`, `complete`, `remaining[]` first 25 `{id,name}`, `remainingCount`), `nextPageCursor`/`nextNodeCursor` and a `hint` with the exact cursor to resume. Figma's thread yields between pages.
   - `name` — case-insensitive substring on node names.
   - `nameRegex` + `nameFlags` — regex on node names (default flags `i`).
   - `type` — single string or array of node types.
@@ -417,7 +428,7 @@ Merged: insert/delete characters on a TEXT node's `characters` string, dispatche
 
 ### `replace_text`
 Bulk find/replace across TEXT nodes in a bounded, font-loading loop (no `run_script`).
-- Params: `find` (req), `replace` (req), `regex` (literal unless true), `scope` (subtree nodeId), `pageId`, `allPages`, `budget`, `chunk`.
+- Params: `find` (req), `replace` (req), `regex` (literal unless true), `scope` (subtree nodeId), `pageId`, `allPages`, `pageCursor`, `budget`, `chunk`. With `allPages` it stops only between pages after 8 s and returns a cursor.
 - Scope defaults to the current page if none of `scope`/`pageId`/`allPages` is given.
 - Returns: `{ matched, changed, truncated }`.
 
@@ -739,7 +750,7 @@ Bulk-edit matched nodes with a **Grip-owned, chunked, yielding loop** — the sa
 ### `run_script`
 Execute JS in the plugin sandbox — powerful, for bulk ops / custom logic. Returns `{ result, logs[], ms }`.
 - Scope injects, besides `figma`/`args`/`serializeNode`/`coerce`/`asIds`/`log`/`getNode`, the **gentle bulk helpers**: `findNodes(query)` (typed, findAllWithCriteria; refuses a bare page walk), `forEachNode(itemsOrQuery, fn, {chunk,budget})` / `mapNodes(...)` (chunk + yield so the thread never freezes), and `yieldNow()`. Each script has its own yield pacing clock, so concurrent work never shifts another script's yields.
-- **The transport inspects your code and pushes back.** Freeze patterns are rejected BEFORE running with a teaching `run_script_rejected: …` error: `while(true)`/`for(;;)`, and page/document-wide `figma.currentPage|root.findAll(...)`. Do bulk work via `await forEachNode(findNodes({types:[...]}), n => {...})`; bound any hand-written loop and `await yieldNow()`. Single-threaded plugin: a synchronous loop cannot be interrupted, so this is enforced up front, not mid-run.
+- **The transport inspects your code and pushes back.** Freeze patterns are rejected BEFORE running with a teaching `run_script_rejected: …` error: `while(true)`/`for(;;)`, and page/document-wide `figma.currentPage|root.findAll(...)`, and whole-file walks (`loadAllPagesAsync`, `figma.root.find*`, `findAll` over `figma.root.children`). Do bulk work via `await forEachNode(findNodes({types:[...]}), n => {...})`; bound any hand-written loop and `await yieldNow()`. Single-threaded plugin: a synchronous loop cannot be interrupted, so this is enforced up front, not mid-run.
 
 ---
 
@@ -752,7 +763,7 @@ Optimized subtree walker (typed). Faster than `search_nodes` for plain type filt
 
 ### `get_style_consumers`
 List nodes consuming a given style (refactor helper).
-- Params: `styleId`.
+- Params: `styleId`, `wholeFile` (must be true: one uninterruptible search of the whole file; `get_instances` needs it too).
 - Returns: array of `{ nodeId, nodeName, nodeType, fields }`.
 
 ---

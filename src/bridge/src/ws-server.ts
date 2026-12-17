@@ -2,6 +2,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID as uuid } from 'node:crypto';
 import { EventEmitter } from 'events';
 import type { IncomingMessage } from 'node:http';
+import { LateResults, type LateEntry } from './late-results.js';
+import { heavyOps } from './script-hints.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type {
   BindingState, FileBind, ListedFileInfo, McpSession, PluginSessionInfo, WSEvent, WSHello, WSResponse,
@@ -96,6 +98,8 @@ export interface CallContext {
   // Which file actually served the call (set by request(); echoed as a receipt
   // on per-call overrides).
   servedFile?: { fileName: string; fileKey: string | null; sessionId: string };
+  // Set when the call timed out: its handle for wait_idle / get_result.
+  callId?: string;
   // Read-cap override for THIS call (snapshot fills lift the agent-facing 120KB cap: the result stays in the bridge).
   capBytes?: number;
 }
@@ -948,18 +952,20 @@ export class PluginBridge extends EventEmitter {
     // 1. Wedge evidence: a call past its own budget with no reply, that no
     //    in-budget slow call explains.
     let wedged: Overdue | undefined;
+    let wedgedId: string | undefined;
     for (const [id, o] of this.overdue) {
       if (now - o.overdueAt > OVERDUE_FORGET_MS) { this.overdue.delete(id); continue; }
       if (o.sessionId !== sid || this.slowHolder(sid, o.startedAt)) continue;
-      if (!wedged || o.startedAt < wedged.startedAt) wedged = o;
+      if (!wedged || o.startedAt < wedged.startedAt) { wedged = o; wedgedId = id; }
     }
     if (wedged) {
       const ranS = ((now - wedged.startedAt) / 1000).toFixed(1);
+      const callId = wedgedId!.slice(0, 8);
       return retryError(
         `plugin_busy: '${wedged.method}' has run ${ranS}s on the Figma plugin's main thread, past its ` +
-          `${wedged.budgetMs / 1000}s budget, with no reply. The thread is probably wedged (for example a synchronous ` +
-          `run_script loop). Rejecting '${method}' fast. If calls keep failing like this after retryAfterMs, the Figma ` +
-          `tab must be reloaded to recover.`,
+          `${wedged.budgetMs / 1000}s budget, with no reply. It is probably still running (normal for heavy work such ` +
+          `as a big clone). '${method}' was not sent. Call wait_idle {callId:"${callId}"} instead of retrying; reload ` +
+          `the Figma tab only if there is still no reply after 10 minutes.`,
         clamp(OVERDUE_FORGET_MS - (now - wedged.overdueAt), 1_000, 30_000),
       );
     }
@@ -1109,6 +1115,65 @@ export class PluginBridge extends EventEmitter {
     session.ws.send(JSON.stringify({ id, method, params, timeoutMs, ...(READ_METHODS.has(method) ? { readCapBytes: item.ctx?.capBytes ?? READ_SOFT_CAP_BYTES } : {}) }));
   }
 
+  // Calls that timed out and may still be running in Figma (late-results.ts).
+  readonly late = new LateResults();
+
+  // The reply to a call that already timed out. Over the read cap only a size note is kept.
+  private keepLateReply(msg: WSResponse, rawLength: number): void {
+    const size = typeof msg.oversize === 'number' ? msg.oversize : rawLength;
+    const tooBig = size > READ_SOFT_CAP_BYTES;
+    const e = this.late.settle(msg.id, msg.error !== undefined && msg.error !== null
+      ? { error: String(msg.error).slice(0, 4000) }
+      : tooBig
+        ? { note: `The call finished, but its result is ${Math.round(size / 1024)}KB, over the read cap, and was not kept. Re-read with a narrower query.` }
+        : { result: msg.result, bytes: size });
+    if (!e) return;
+    // A snapshot read taken while it was still running is out of date now.
+    const sess = this.sessions.get(e.sessionId);
+    if (sess && e.state === 'done' && !isRetrySafe(e.method)) this.touchFile(sess, 'write');
+  }
+
+  getResult(callId: string, mcp: McpSession): Record<string, unknown> {
+    const e = this.late.get(callId);
+    if (!e) return { callId, state: 'unknown', note: 'No timed-out call with this id: it was never recorded, or the record expired (10 minutes) or was pushed out. Re-read the document.' };
+    const base = { callId, method: e.method, state: e.state, ranMs: (e.finishedAt ?? Date.now()) - e.startedAt };
+    if (e.mcpId !== mcp.id) return { ...base, note: "Another agent's call: only its status is shown." };
+    return {
+      ...base,
+      ...(e.state === 'done' && e.result !== undefined ? { result: e.result } : {}),
+      ...(e.error !== undefined ? { error: e.error } : {}),
+      ...(e.note ? { note: e.note } : {}),
+      ...(e.logs.length ? { logs: e.logs.slice(-50) } : {}),
+      ...(e.state === 'running' ? { note: 'Still running in Figma. Do not retry it. Call wait_idle.' } : {}),
+    };
+  }
+
+  // Wait for timed-out calls to answer (or be lost). Never talks to the plugin.
+  async waitIdle(mcp: McpSession, opts: { callId?: string; timeoutMs?: number } = {}): Promise<Record<string, unknown>> {
+    const limit = clamp(opts.timeoutMs ?? 30_000, 0, 110_000);
+    let fileId: string | undefined;
+    try { fileId = (await this.resolveFile(mcp)).fileId; } catch { /* no file resolved: this agent's own calls still count */ }
+    const mine = (e: LateEntry) => (opts.callId ? e.callId === opts.callId : e.mcpId === mcp.id || e.fileId === fileId);
+    const watched = this.late.running(mine);
+    const t0 = Date.now();
+    if (this.late.running(mine).length && limit > 0) {
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(timer); this.late.off('change', check); resolve(); };
+        const check = () => { if (!this.late.running(mine).length) done(); };
+        const timer = setTimeout(done, limit);
+        this.late.on('change', check);
+      });
+    }
+    const running = this.late.running(mine);
+    return {
+      idle: running.length === 0,
+      waitedMs: Date.now() - t0,
+      running: running.map((e) => ({ callId: e.callId, method: e.method, ranMs: Date.now() - e.startedAt })),
+      finished: watched.filter((e) => e.state !== 'running').map((e) => ({ callId: e.callId, method: e.method, state: e.state })),
+      ...(running.length ? { note: 'Still running. Call wait_idle again; do not retry the calls.' } : {}),
+    };
+  }
+
   private onTimeout(id: string): void {
     const p = this.pending.get(id);
     if (!p) return;
@@ -1146,6 +1211,10 @@ export class PluginBridge extends EventEmitter {
     // Genuine timeout: keep it as wedge evidence until the plugin answers
     // anything again (see busyCheck).
     this.overdue.set(id, { sessionId: session.id, method, startedAt: p.startedAt, budgetMs, overdueAt: Date.now() });
+    // Keep a handle on it: the reply, when it comes, is stored for get_result.
+    const callId = id.slice(0, 8);
+    this.late.add({ callId, id, method, mcpId: item.mcpId, sessionId: session.id, fileId: fileIdentity(session) ?? `window:${session.id}`, startedAt: p.startedAt, budgetMs, logs: this.scriptLogs.get(id) });
+    if (item.ctx) item.ctx.callId = callId;
     // A write sent while an EARLIER write that the bridge already gave up on
     // was still running in the plugin (no late reply yet) has been waiting in
     // the plugin's own queue all along: it never started, and the plugin skips
@@ -1178,7 +1247,8 @@ export class PluginBridge extends EventEmitter {
           `'${holder.method}' (running ${ranS}s of its ${holder.budgetMs / 1000}s budget). ` +
           (mutating
             ? `The plugin may still apply '${method}' once it gets to it: re-read before retrying (a blind retry can apply it twice).`
-            : `It only reads, so it is safe to retry after retryAfterMs.`),
+            : `It only reads, so it is safe to retry after retryAfterMs.`) +
+          ` callId=${callId} (wait_idle, then get_result).`,
         retryAfterMs,
       ));
       return;
@@ -1191,16 +1261,24 @@ export class PluginBridge extends EventEmitter {
         `request_timeout: '${method}' exceeded ${budgetMs / 1000}s while an earlier change ('${behindLost.method}', which had ` +
           `already timed out) was still running in the Figma plugin. '${method}' waited behind it inside the plugin and was ` +
           `probably never started: the plugin skips a change whose time ran out while it waited (plugin_queue_timeout). ` +
-          `So it was most likely NOT applied, but re-read before retrying (a blind retry could apply it twice).${partialLogs}`,
+          `So it was most likely NOT applied, but re-read before retrying (a blind retry could apply it twice). callId=${callId}.${partialLogs}`,
       ));
       return;
     }
+    const code = (item.params as { code?: unknown }).code;
+    const heavy = method === 'run_script' && typeof code === 'string' ? heavyOps(code) : [];
+    const still = mutating
+      ? ` Figma cannot abort it and it is probably STILL RUNNING. Do NOT retry. callId=${callId}: call wait_idle, then get_result {callId:"${callId}"} for its outcome.`
+      : ` It may still be running: call wait_idle before asking again (get_result {callId:"${callId}"} has its answer once it ends). callId=${callId}.`;
+    const heavyNote = heavy.length
+      ? ` This script calls ${heavy.join(' and ')}, a single Figma call that can run for minutes and reports no progress.`
+      : '';
     const partial = method === 'run_script'
       ? ` A run_script may have PARTIALLY changed the document before timing out: re-read state before retrying (a blind retry can double-apply). For a known-heavy script pass a larger timeoutMs (max 120s).`
       : mutating
-        ? ` Treat it as maybe_applied: the plugin may have started it before the deadline and cannot abort it, so it may still be applied after this error. Re-read before retrying (a blind retry can apply it twice).`
+        ? ` Treat it as maybe_applied: it may still be applied after this error. Re-read before retrying (a blind retry can apply it twice).`
         : '';
-    item.reject(new Error(`request_timeout: '${method}' exceeded ${budgetMs / 1000}s.${partial}${partialLogs}`));
+    item.reject(new Error(`request_timeout: '${method}' exceeded ${budgetMs / 1000}s.${still}${heavyNote}${partial}${partialLogs}`));
   }
 
   private maybeAppliedError(method: string, session: Session, what: string): Error {
@@ -1839,7 +1917,7 @@ export class PluginBridge extends EventEmitter {
     // buffer was cleared on settle and must not be recreated (never cleared).
     if ((msg as any).scriptLog && typeof (msg as any).id === 'string') {
       const { id, line } = msg as unknown as { id: string; line: string };
-      if (!this.pending.has(id)) return;
+      if (!this.pending.has(id)) { this.late.log(id, String(line ?? '').slice(0, 300)); return; }
       let buf = this.scriptLogs.get(id);
       if (!buf) { buf = []; this.scriptLogs.set(id, buf); }
       buf.push(String(line ?? '').slice(0, 300));
@@ -1853,7 +1931,7 @@ export class PluginBridge extends EventEmitter {
       for (const [oid, o] of this.overdue) if (o.sessionId === sessionId) this.overdue.delete(oid);
       this.lostWrites.delete(msg.id);   // the late reply: that write is done in the plugin
       const p = this.pending.get(msg.id);
-      if (!p) return;
+      if (!p) { this.keepLateReply(msg, raw.length); return; }
       this.pending.delete(msg.id);
       clearTimeout(p.timeout);
       const ms = Date.now() - p.startedAt;
@@ -2209,6 +2287,7 @@ export class PluginBridge extends EventEmitter {
     if (!identNow || !this.newestLive((x) => x.id !== sess.id && fileIdentity(x) === identNow && !!x.capabilities?.includes('docDelta'))) this.touchFile(sess, 'disconnect');
     if (sess.pingTimer) clearInterval(sess.pingTimer);
     this.sessions.delete(sessionId);
+    this.late.lose(sessionId);
     process.stderr.write(`[grip] session ${sessionId.slice(0, 8)} closed (${this.sessions.size} remain)\n`);
 
     // In-flight and queued requests for that plugin. Take the queue first so
