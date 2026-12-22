@@ -120,6 +120,17 @@ const last = (r) => r.shown[r.shown.length - 1];
   r.flow.dispose();
 }
 
+{ // installed, restart not happened yet: the message keeps animating until the process is gone
+  const r = rig();
+  r.flow.start('0.17.0', 'w1');
+  await r.adv(3500); await sleep(20);
+  assert.deepEqual(r.st.restarts.length, 1, 'restart asked for');
+  const n = r.shown.length;
+  await r.adv(700); await r.adv(700);
+  assert.ok(r.shown.length > n && /^Grip is updating to/.test(last(r).message), 'the dots keep moving');
+  r.flow.dispose();
+}
+
 { // the window is closed past the grace time: the wait is cancelled, and the window hears so when it comes back
   const r = rig();
   r.st.running = 1;

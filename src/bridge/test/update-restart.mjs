@@ -138,7 +138,7 @@ const EVENTS = [
 
 const TEXTS = [
   ['Waiting, calls running', TEXT.waiting(NEW, 2, '...')], ['Waiting, nothing running', TEXT.waiting(NEW, 0, '...')], ['Question', TEXT.confirm(2)], ['Updating', TEXT.updating(NEW, '...')],
-  ['Done', TEXT.back(NEW)], ['Done, calls cut', TEXT.cut(2)], ['You closed it', TEXT.closed(CUR)], ['Window was closed', TEXT.noWindow(CUR)], ['Gave up', TEXT.gaveUp(30)], ['Install failed', TEXT.failed('<reason>')],
+  ['Done', TEXT.back(NEW)], ['Done, calls cut', TEXT.cut(NEW, 2)], ['You closed it', TEXT.closed(CUR)], ['Window was closed', TEXT.noWindow(CUR)], ['Gave up', TEXT.gaveUp(30)], ['Install failed', TEXT.failed('<reason>')],
   ['Button', BUTTON_UPDATE], ['Button on the question', BUTTON_CONFIRM],
 ];
 
@@ -166,7 +166,7 @@ console.log('ok   texts: no brackets, no two situations share a sentence');
 // ---- sequences the matrix does not cover ------------------------------------------------------------------------
 { const w = world(); w.click(); w.run(TICK); assert.equal(w.text(), 'Grip is updating to 0.17.0..'); w.install(); assert.equal(w.done, 'installed');
   assert.ok(w.log.find((i) => i.kind === 'install-now').at - 1_000_000 >= D.heraldMs); assert.equal(w.marker, null); console.log('ok   idle click: announce 3 s, install, restart'); }
-{ assert.equal(new BackNotifier(NEW, { version: NEW }).hello('A')[0].text, TEXT.back(NEW)); assert.equal(new BackNotifier(NEW, { version: NEW, cut: 1 }).hello('A')[0].text, TEXT.cut(1));
+{ assert.equal(new BackNotifier(NEW, { version: NEW }).hello('A')[0].text, TEXT.back(NEW)); assert.equal(new BackNotifier(NEW, { version: NEW, cut: 1 }).hello('A')[0].text, TEXT.cut(NEW, 1));
   const b = new BackNotifier(NEW, { version: NEW }); b.hello('A'); assert.deepEqual(b.hello('A'), []); assert.equal(b.hello('B').length, 1);
   assert.deepEqual(new BackNotifier('0.17.1', { version: NEW }).hello('A'), []); assert.deepEqual(new BackNotifier(NEW, null).hello('A'), []); console.log('ok   "back on": once per file, only for the installed version'); }
 { const events = []; const shown = [];

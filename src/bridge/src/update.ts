@@ -1683,7 +1683,7 @@ export function wireUpdateToBridge(bridge: PluginBridge): () => void {
       const fileKey = `${p.fileKey ?? ''}|${p.fileName ?? ''}`;
       if (marker && !confirmed.has(fileKey)) {
         confirmed.add(fileKey);
-        parts.push(marker.cut ? TEXT.cut(marker.cut) : TEXT.back(marker.version));
+        parts.push(marker.cut ? TEXT.cut(marker.version, marker.cut) : TEXT.back(marker.version));
       }
       if (installed && !hold && isSemver(p.pluginVersion) && compareSemver(p.pluginVersion, installed) < 0) {
         const id = `${p.fileName ?? ''}|${p.pluginVersion}|${installed}`;

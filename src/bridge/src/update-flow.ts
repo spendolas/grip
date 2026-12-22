@@ -169,8 +169,9 @@ export class UpdateFlow {
   }
 
   private finished(how: string): void {
+    // The restart follows and can take a few seconds: keep ticking so the dots keep moving until this process goes.
+    if (how === 'installed' || how === 'forced') return;
     this.disarm();
-    if (how === 'installed' || how === 'forced') return;   // the restart follows
     // The wait ended without an update: every strip goes back to the offer.
     for (const sid of new Set(this.fileSession.values())) {
       this.d.bridge.sendTo(sid, { type: 'update_result', status: 'ended' });

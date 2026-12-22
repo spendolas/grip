@@ -73,14 +73,14 @@ export const TEXT = {
   waiting: (v: string, n: number, dots: string) => `Grip will update to ${v} when it is idle${n > 0 ? `. ${calls(n)} running` : ''}${dots}`,
   confirm: (n: number) => `Cut ${n} running ${n === 1 ? 'call' : 'calls'} and restart?`,
   back: (v: string) => `${RESULT_EMOJI.ok} Grip is back on ${v}.`,
-  cut: (n: number) => `${RESULT_EMOJI.warn} Grip restarted now and cut ${calls(n)}. Those agents may need to retry.`,
+  cut: (v: string, n: number) => `${RESULT_EMOJI.warn} Grip updated to ${v}. The restart cut ${calls(n)}, so those agents may need to retry.`,
   closed: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. You closed the notification. Grip stays on ${cur}.`,
   noWindow: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. The Figma window was closed. Grip stays on ${cur}.`,
   gaveUp: (min: number) => `${RESULT_EMOJI.warn} Gave up waiting after ${min} minutes. Click update to try again.`,
   failed: (reason: string) => `${RESULT_EMOJI.warn} Grip could not update: ${reason}. Click update to try again.`,
 };
 
-export type Phase = 'new' | 'waiting' | 'herald' | 'installing' | 'done';
+export type Phase = 'new' | 'waiting' | 'herald' | 'installing' | 'restarting' | 'done';
 
 export class RestartCoordinator {
   private phaseNow: Phase = 'new';
@@ -106,7 +106,7 @@ export class RestartCoordinator {
 
   // The user clicked update (the purple strip).
   start(version: string, load: Load, now: number): Intent[] {
-    if (this.phaseNow === 'herald' || this.phaseNow === 'installing') return [];
+    if (this.phaseNow === 'herald' || this.phaseNow === 'installing' || this.phaseNow === 'restarting') return [];
     if (this.phaseNow === 'waiting') { this.asking = false; this.shown.clear(); return this.render(load, now); }   // show it again, same wait
     this.version = version; this.t0 = now; this.files = [...load.files]; this.noWindowSince = null;
     this.result = null; this.told.clear(); this.forced = false; this.asking = false; this.shown.clear();
@@ -138,7 +138,7 @@ export class RestartCoordinator {
       this.phaseNow = 'installing';
       return [{ kind: 'install-now' }];
     }
-    if (this.phaseNow === 'installing') return this.render(load, now);
+    if (this.phaseNow === 'installing' || this.phaseNow === 'restarting') return this.render(load, now);
     if (this.phaseNow !== 'waiting') return [];
     if (load.running > 0) this.lastBusy = now;
     if (this.asking && now - this.askedAt >= this.cfg.confirmMs) this.asking = false;   // no answer: back to waiting
@@ -171,7 +171,8 @@ export class RestartCoordinator {
         return this.finish(TEXT.closed(this.current), 'cancelled', now);
       case 'installed':
         if (this.phaseNow !== 'installing') return [];
-        this.phaseNow = 'done'; this.persisted = false;
+        // not 'done' yet: the message keeps animating until this process is gone
+        this.phaseNow = 'restarting'; this.persisted = false;
         return [{ kind: 'drop-pending' }, { kind: 'restart-now', cut: load.running }, { kind: 'done', how: this.forced ? 'forced' : 'installed' }];
       case 'install-failed':
         if (this.phaseNow !== 'installing') return [];
@@ -203,7 +204,7 @@ export class RestartCoordinator {
   }
 
   private render(load: Load, now: number): Intent[] {
-    const announcing = this.phaseNow === 'herald' || this.phaseNow === 'installing';
+    const announcing = this.phaseNow === 'herald' || this.phaseNow === 'installing' || this.phaseNow === 'restarting';
     const dots = '.'.repeat(1 + (Math.floor((now - (announcing ? this.heraldAt : this.t0)) / this.cfg.dotsMs) % 3));
     const text = announcing ? TEXT.updating(this.version, dots) : this.asking ? TEXT.confirm(load.running) : TEXT.waiting(this.version, load.running, dots);
     const button = announcing ? null : this.asking ? BUTTON_CONFIRM : BUTTON_UPDATE;
@@ -277,6 +278,6 @@ export class BackNotifier {
     if (!this.marker || this.marker.version !== this.running || this.seen.has(file)) return [];
     this.seen.add(file);
     const cut = this.marker.cut ?? 0;
-    return [{ kind: 'toast', file, text: cut > 0 ? TEXT.cut(cut) : TEXT.back(this.running), button: null }];
+    return [{ kind: 'toast', file, text: cut > 0 ? TEXT.cut(this.running, cut) : TEXT.back(this.running), button: null }];
   }
 }
