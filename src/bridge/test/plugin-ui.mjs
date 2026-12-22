@@ -234,6 +234,32 @@ const CONNECTED_TITLE = 'Connected';
   assert.strictEqual(h.title(), CONNECTED_TITLE);
 }
 
+// ------------------------------------------------------------ the bridge waits for idle agents: pending, then restart or ended
+{
+  const h = harness();
+  const ws = h.ws();
+  ws.openWelcomed();
+  h.fromMain({ kind: 'hello', version: '0.8.0' });
+  ws.deliver({ type: 'update', available: true, latest: '0.9.0', current: '0.8.0', headline: '' });
+  h.click();
+  ws.deliver({ type: 'update_result', status: 'pending' });
+  assert.ok(h.has('update') && h.has('clickable') && !h.has('updating'), `pending stays purple and clickable: ${h.classes()}`);
+  assert.strictEqual(h.title(), 'Update ready, restarts when agents are idle');
+  h.click();
+  assert.deepStrictEqual(ws.sent.at(-1), { type: 'update_request', version: '0.9.0' }, 'clicking again asks again (the bridge shows its message again)');
+  ws.deliver({ type: 'update_result', status: 'pending' });
+  // the wait ends without an update: back to the plain offer
+  ws.deliver({ type: 'update_result', status: 'ended' });
+  assert.ok(h.has('update') && h.has('clickable'));
+  assert.strictEqual(h.title(), 'Update available. Click to install');
+  // and the other ending: pending, then the restart is scheduled -> fast polling
+  h.click(); ws.deliver({ type: 'update_result', status: 'pending' });
+  ws.deliver({ type: 'update_result', status: 'updated', restart: 'scheduled' });
+  assert.ok(h.has('updating'), 'restart scheduled: the strip is updating');
+  ws.drop(1006);
+  assert.ok(Math.min(...h.pendingTimers()) <= 300, 'reconnect is fast after a pending update');
+}
+
 // ------------------------------------------------------------ failure: brief red flash, then purple with a retry tooltip
 {
   const h = harness();

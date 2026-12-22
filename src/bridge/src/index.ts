@@ -23,7 +23,10 @@ import { PairingStore } from './pairing.js';
 import { IDENTITY } from './identity.js';
 import { createForeignGuardFromFlavour, setForeignGuard, wireForeignToBridge } from './foreign-guard.js';
 import { ensureRuntime, finishStagedSwap, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
-import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge } from './update.js';
+import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge, setUpdateFlow, installForFlow, restartAfterInstall, gripHome, stopFront } from './update.js';
+import { UpdateFlow } from './update-flow.js';
+import { frontNodePath } from './front-node.js';
+import { join } from 'node:path';
 
 // `--selftest`: the self-updater runs a freshly downloaded bridge once with this
 // flag BEFORE swapping it in (update.ts selfTestBridge). Reaching this line means
@@ -227,8 +230,13 @@ function httpAnswers(): Promise<boolean> {
 
 // True once a front is serving the HTTP address: one that survived our restart, or one we start now.
 async function ensureFront(): Promise<boolean> {
+  // On Windows the front runs from its own copy of node.exe, so it never locks the runtime folder (front-node.ts).
+  const exe = await frontNodePath({
+    home: gripHome(), execPath: process.execPath, version: process.version, win: IS_WIN,
+    frontRunning: httpAnswers, stopFront, log: (l) => process.stderr.write(`[grip] ${l}\n`),
+  });
   if (await httpAnswers()) return true;
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--front'], {
+  const child = spawn(exe, [fileURLToPath(import.meta.url), '--front'], {
     detached: true, stdio: 'ignore', windowsHide: true, env: process.env,
   });
   child.unref();
@@ -254,8 +262,8 @@ async function runDaemon(bridge: PluginBridge) {
   // The always-on install puts a separate front process at the HTTP address (front.ts), so agents keep their
   // sessions across our restarts. If it cannot be started, we serve the address ourselves as before.
   const http = new HttpServer(HTTP_PORT, bridge);
-  // Not on Windows: a running front would keep the bundled Node locked against its own updates.
-  if (!(PERSISTENT && !IS_WIN && !process.env.GRIP_NO_FRONT && await ensureFront())) await http.listen();
+  const frontUp = PERSISTENT && !process.env.GRIP_NO_FRONT && await ensureFront();
+  if (!frontUp) await http.listen();
 
   // Self-update (user-triggered only; see update.ts). The daemon checks for a
   // newer release ~30s after start and every 24h; the result reaches agents
@@ -269,6 +277,15 @@ async function runDaemon(bridge: PluginBridge) {
   // <<< phase 2B
   startUpdateChecks();
   setRestartHook(() => { void restartDaemon(ipc, http, bridge); }, isManagedInstall());
+  // The update click: announce, wait until nothing runs, install, restart. With the front holding direct agents'
+  // calls (and shims holding theirs) a restart need not wait long after the last call; otherwise keep the 30 s.
+  const flow = new UpdateFlow({
+    bridge, current: BRIDGE_VERSION, pendingPath: join(gripHome(), 'update-pending.json'),
+    install: (v) => installForFlow(bridge, v), restart: restartAfterInstall, extraRunning: runningToolCalls,
+    cfg: frontUp ? { quietMs: 1000 } : {}, log: (l) => process.stderr.write(`[grip] ${l}\n`),
+  });
+  setUpdateFlow(flow);
+  if (flow.resume()) process.stderr.write('[grip] update: a pending update resumes its wait\n');
   // On a stale or missing private runtime (a fresh bridge that pins a newer Node, an install from before
   // the runtime existed) fetch it in the background; a supervised daemon then restarts onto it.
   if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
@@ -392,7 +409,14 @@ async function runDaemon(bridge: PluginBridge) {
   };
   process.on('SIGINT', () => { void shutdown('SIGINT'); });
   // Tests only: the restart an update does, on demand.
-  if (process.env.GRIP_TEST === '1' && !IS_WIN) process.on('SIGUSR2', () => { void restartDaemon(ipc, http, bridge); });
+  if (process.env.GRIP_TEST === '1') {
+    // Tests ask for a planned restart by SIGUSR2, or (Windows has no such signal) by creating <home>/restart-now.
+    if (!IS_WIN) process.on('SIGUSR2', () => { void restartDaemon(ipc, http, bridge); });
+    setInterval(() => {
+      const f = join(gripHome(), 'restart-now');
+      if (existsSync(f)) { try { unlinkSync(f); } catch {} void restartDaemon(ipc, http, bridge); }
+    }, 100).unref();
+  }
   process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
 }
 

@@ -2,7 +2,7 @@
 // the HTTP address, and the daemon is restarted underneath. The client must never see a lost session.
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -11,7 +11,6 @@ import { WebSocket } from 'ws';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-if (process.platform === 'win32') { console.log('front.mjs skipped on Windows (restart signal)'); process.exit(0); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 const ws = await freePort(), http = await freePort();
@@ -46,7 +45,9 @@ try {
 
   // the restart an update does
   let old = status().pid;
-  process.kill(old, 'SIGUSR2');
+  // planned restart: the test hook (a file; Windows has no SIGUSR2)
+  mkdirSync(env.GRIP_HOME, { recursive: true });
+  writeFileSync(join(env.GRIP_HOME, 'restart-now'), '');
   await sleep(50);
   const during = await Promise.all([call('list_files'), call('grip_capabilities')]);
   assert.equal(during[0].myBinding.target.key, 'BBBkey2', 'binding kept across a restart');

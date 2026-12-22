@@ -59,6 +59,8 @@ type ToolMethod =
   | 'boolean_operation'
   | 'create_node_from_svg'
   | 'notify'
+  | 'toast'
+  | 'toast_cancel'
   | 'list_fonts'
   | 'load_font'
   | 'set_reactions'
@@ -2244,6 +2246,27 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (typeof params.timeout === 'number') opts.timeout = params.timeout;
       if (params.error) opts.error = true;
       figma.notify(message, opts);
+      return { success: true };
+    }
+    // A toast the bridge can follow: optional action button, and its end (timeout, closed by hand, button) comes back
+    // as a 'toast_end' event. The bridge shows one per file and replaces it by cancel + show (update-restart.ts).
+    case 'toast': {
+      const toastId = String(params.toastId ?? '');
+      if (!toastId) throw new Error('toast needs a toastId');
+      const prev = grip_toasts.get(toastId);
+      if (prev) { grip_toasts.delete(toastId); try { prev.cancel(); } catch { /* already gone */ } }
+      const opts: NotificationOptions = { timeout: params.persistent === true ? Infinity : typeof params.timeout === 'number' ? params.timeout : 8000 };
+      if (typeof params.button === 'string' && params.button) opts.button = { text: params.button, action: () => true };
+      opts.onDequeue = (reason: string) => {
+        if (!grip_toasts.delete(toastId)) return;   // cancelled by us: the bridge already forgot it
+        figma.ui.postMessage({ kind: 'event', event: 'toast_end', data: { toastId, reason } });
+      };
+      grip_toasts.set(toastId, figma.notify(String(params.message ?? ''), opts));
+      return { success: true };
+    }
+    case 'toast_cancel': {
+      const h = grip_toasts.get(String(params.toastId ?? ''));
+      if (h) { grip_toasts.delete(String(params.toastId)); try { h.cancel(); } catch { /* already gone */ } }
       return { success: true };
     }
     case 'list_fonts': {
@@ -6183,7 +6206,8 @@ async function importTree(params: any): Promise<any> {
 // 'docChangeOrigins' = documentchange events carry origins {LOCAL, REMOTE}.
 // 'copyTree' = export_tree / import_tree / copy_check (copy_between_files).
 // 'docDelta' = 'docdelta' events: which layers changed (ids, change types, property names), 50 ms debounce.
-const PLUGIN_CAPABILITIES = ['nodeBudget', 'deepLink', 'fileUid', 'serialMutations', 'keepPage', 'docChangeOrigins', 'pairing', 'copyTree', 'docDelta'];
+const grip_toasts = new Map<string, NotificationHandler>();
+const PLUGIN_CAPABILITIES = ['nodeBudget', 'deepLink', 'fileUid', 'serialMutations', 'keepPage', 'docChangeOrigins', 'pairing', 'copyTree', 'docDelta', 'toasts'];
 
 // Per-file identity. figma.fileKey is null for local/unpublished files (and in
 // some editors), and the fallback figma.root.id is the constant "0:0" in EVERY
@@ -6285,7 +6309,7 @@ const READ_ONLY_METHODS = new Set<string>([
   'list_animation_styles', 'get_animations', 'spring_to_normalized', 'get_library_usage', 'list_library_variables',
   'list_custom_animation_styles',
   // exports + transient UI
-  'export_node', 'notify',
+  'export_node', 'notify', 'toast', 'toast_cancel',
   // subscribe just flips a flag; no document mutation
   'subscribe_selection', 'subscribe_document', 'subscribe_currentpage',
   // viewport / selection state (transient, not undoable)

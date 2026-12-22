@@ -547,4 +547,30 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   assert.ok(!('pages' in r.result), 'current-page searches carry no pages block');
 }
 
+// ---- toasts the bridge can follow: a button, an end event, a cancel that is not reported
+{
+  const P = makePlugin();
+  const shown = [];
+  P.figma.notify = (text, opts) => { const h = { text, opts, cancelled: false, cancel() { h.cancelled = true; } }; shown.push(h); return h; };
+  assert.ok(P.hello().capabilities.includes('toasts'), 'the window says it can do toasts');
+  await P.send('toast', { toastId: 't1', message: 'Waiting', button: 'Update now', persistent: true });
+  assert.strictEqual(shown[0].text, 'Waiting');
+  assert.strictEqual(shown[0].opts.timeout, Infinity, 'persistent = no timeout');
+  assert.strictEqual(shown[0].opts.button.text, 'Update now');
+  shown[0].opts.onDequeue('action_button_click');
+  const ev = P.posted.find((m) => m.kind === 'event' && m.event === 'toast_end');
+  assert.deepStrictEqual(ev.data, { toastId: 't1', reason: 'action_button_click' });
+  await P.send('toast', { toastId: 't2', message: 'Plain', timeout: 3000 });
+  assert.strictEqual(shown[1].opts.timeout, 3000);
+  assert.ok(!shown[1].opts.button, 'no button unless asked');
+  await P.send('toast_cancel', { toastId: 't2' });
+  assert.ok(shown[1].cancelled, 'cancel reaches the notification');
+  shown[1].opts.onDequeue('dismiss');   // Figma reports the cancel too: it is not forwarded
+  assert.strictEqual(P.posted.filter((m) => m.event === 'toast_end').length, 1, 'our own cancel is not reported as the user closing it');
+  await P.send('toast', { toastId: 't3', message: 'A' });
+  await P.send('toast', { toastId: 't3', message: 'B' });
+  assert.ok(shown[2].cancelled, 'showing again under the same id replaces the old one');
+  assert.strictEqual(P.busy(), 0, 'toasts are not writes: no undo group, no busy count left over');
+}
+
 console.log('plugin-mutex: ok');

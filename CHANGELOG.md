@@ -14,6 +14,13 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 - A timeout error says the call is probably still running and gives a `callId`. New tools `wait_idle` and `get_result` wait for it and fetch its result.
 - The `plugin_busy` message no longer tells you to reload a healthy tab.
 
+**Updating no longer drops your agents.**
+
+- Clicking update in Figma announces the update, waits until no agent call is running (timed-out calls that may still run count), installs and restarts. Closing the message cancels. "Update now" asks before cutting running calls. Once the update is installed, Figma says "Grip is back on x".
+- Agents connected over HTTP go through a small separate front process, so a restart is a slow call, not a lost session. The front now runs on Windows too, from its own copy of Node so it never blocks Node updates. A crashed bridge on Windows is still not restarted by anything.
+- The macOS launcher waits 1 second, not 5, before restarting the daemon; older launchers are shortened on the next start.
+- The log line "said hello without pairing" is written once per origin per 5 minutes.
+
 This release changes the plugin and the bridge.
 
 ## 0.16.1

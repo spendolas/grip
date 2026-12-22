@@ -30,7 +30,7 @@ export const READ_ONLY_METHODS = new Set<string>([
   'list_animation_styles', 'get_animations', 'spring_to_normalized', 'get_library_usage', 'list_library_variables',
   'list_custom_animation_styles',
   // exports + transient UI
-  'export_node', 'notify',
+  'export_node', 'notify', 'toast', 'toast_cancel',
   // subscribe just flips a flag; no document mutation
   'subscribe_selection', 'subscribe_document', 'subscribe_currentpage',
   // viewport / selection state (transient, not undoable)
@@ -50,7 +50,7 @@ export const READ_ONLY_METHODS = new Set<string>([
 // "Read-only" in the plugin's sense (no undo step) is not the same as "safe to
 // send twice". These have a visible, non-idempotent effect: a second undo
 // undoes one more step, a toast or browser tab shows up twice.
-const NOT_REPEATABLE = new Set<string>(['trigger_undo', 'notify', 'open_external_url']);
+const NOT_REPEATABLE = new Set<string>(['trigger_undo', 'notify', 'toast', 'toast_cancel', 'open_external_url']);
 
 // Safe for the bridge to re-send on its own after a plugin reconnect: the call
 // either reads, or sets state to the same value again (selection, viewport,

@@ -271,9 +271,11 @@ export function migrateLauncher(home = gripHome()): boolean {
     const re = /(?:GRIP_SUPERVISED=1 )?"([^"]+)" "([^"]+)" --daemon --persistent &/;
     const m = re.exec(text);
     if (!m || !text.startsWith('#!/bin/bash')) return false;
-    if (m[1] === rt && m[0].startsWith('GRIP_SUPERVISED=1 ')) return false;
+    // The pause before the loop restarts the daemon: 5 s in launchers written before 0.17.0, 1 s now.
+    const next = text.replace(re, () => `GRIP_SUPERVISED=1 "${rt}" "${m[2]}" --daemon --persistent &`).replace(/\n {2}sleep 5\n/, '\n  sleep 1\n');
+    if (next === text) return false;
     const tmp = `${launcher}.new-${process.pid}`;
-    writeFileSync(tmp, text.replace(re, () => `GRIP_SUPERVISED=1 "${rt}" "${m[2]}" --daemon --persistent &`), { mode: 0o755 });
+    writeFileSync(tmp, next, { mode: 0o755 });
     renameSync(tmp, launcher);
     return true;
   } catch { return false; }

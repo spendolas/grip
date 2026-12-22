@@ -194,6 +194,7 @@ const MAX_UNHELLOED = Number(process.env.GRIP_MAX_UNHELLOED ?? 16);
 // A real plugin says hello within milliseconds of the welcome (plus one proof round trip).
 const HELLO_DEADLINE_MS = Number(process.env.GRIP_HELLO_DEADLINE_MS ?? 5_000);
 const LEGACY_TOAST_EVERY_MS = 5 * 60_000;
+const UNPAIRED_LOG_EVERY_MS = 5 * 60_000;
 // A paired plugin announces its token id in the connect URL (?t=<id>, not the secret) and queues in
 // its own pool: a page cannot learn the id, so its socket churn can only exhaust the anonymous pool.
 const MAX_RESERVED = Number(process.env.GRIP_MAX_RESERVED ?? 8);
@@ -423,6 +424,7 @@ export class PluginBridge extends EventEmitter {
   private flavour: string;
   private refusedLog = { at: 0, suppressed: 0 };
   private lastLegacyToast = 0;
+  private unpairedLog = new Map<string, { at: number; skipped: number }>();
   private pending = new Map<string, Pending>();
   // Flow control (per plugin sessionId): count of requests sent-and-awaiting,
   // and the FIFO backlog of requests waiting for an in-flight slot.
@@ -546,8 +548,8 @@ export class PluginBridge extends EventEmitter {
       ws.once('close', () => clearTimeout(helloTimer));
       process.stderr.write(`[grip] session ${id.slice(0, 8)} opened (${this.sessions.size} total)\n`);
 
-      // Heartbeat. Figma Desktop terminates plugin iframes every ~1–3min
-      // regardless of WS activity (as of mid-2026). Without a heartbeat
+      // Heartbeat. Figma Desktop can terminate a plugin iframe at any time
+      // regardless of WS activity (some last hours, others minutes; seen mid-2026). Without a heartbeat
       // the bridge thinks the plugin is alive and stalls inflight
       // requests until our 10s timeout. With it, we detect a dead peer
       // within 10s and reject pending with plugin_disconnected.
@@ -1895,6 +1897,14 @@ export class PluginBridge extends EventEmitter {
 
     if ('event' in msg) {
       const sess = this.sessions.get(sessionId);
+      // The end of a toast the bridge itself showed (toastShow): not an agent-facing event.
+      if ((msg as { event?: unknown }).event === 'toast_end') {
+        const d = (msg as { data?: { toastId?: unknown; reason?: unknown } }).data;
+        if (sess && sess.helloAt > 0 && typeof d?.toastId === 'string' && typeof d.reason === 'string') {
+          this.emit('toast-end', { sessionId, toastId: d.toastId.slice(0, 64), reason: d.reason.slice(0, 32) });
+        }
+        return;
+      }
       this.emit('event', { ...msg, sessionId, fileKey: sess?.fileKey ?? '', fileName: sess?.fileName ?? '' } as BridgeEvent);
       // Snapshot invalidation. A plugin with the change feed ('docDelta') sends 'docdelta' (50 ms, ids);
       // an older one only has the 500 ms count event, which still marks the file changed.
@@ -2043,8 +2053,15 @@ export class PluginBridge extends EventEmitter {
   // hello straight away: tell its user once in a while why nothing happens.
   private refuseUnauthed(sess: Session, msg: Record<string, unknown>): void {
     if (msg.kind !== 'hello') return;
-    process.stderr.write(`[grip] pairing: ${sess.id.slice(0, 8)} said hello without pairing (origin ${sess.origin ?? 'none'}), closing\n`);
     const now = Date.now();
+    // A legacy plugin reconnects every few seconds: say it once per origin per 5 minutes, with how many were skipped.
+    const key = clip(String(sess.origin ?? 'none'), 100);
+    const seen = this.unpairedLog.get(key) ?? { at: 0, skipped: 0 };
+    if (now - seen.at >= UNPAIRED_LOG_EVERY_MS) {
+      process.stderr.write(`[grip] pairing: ${sess.id.slice(0, 8)} said hello without pairing (origin ${key}), closing${seen.skipped ? ` (${seen.skipped} more since the last line)` : ''}\n`);
+      this.unpairedLog.set(key, { at: now, skipped: 0 });
+      if (this.unpairedLog.size > 64) this.unpairedLog.delete(this.unpairedLog.keys().next().value as string);
+    } else seen.skipped++;
     if (now - this.lastLegacyToast > LEGACY_TOAST_EVERY_MS) {
       this.lastLegacyToast = now;
       this.sendTo(sess.id, { id: `toast-${uuid()}`, method: 'notify', params: { message: 'Grip: this plugin version cannot pair with the bridge. Update the Grip plugin.', timeout: 8000 }, timeoutMs: 5000 });
@@ -2254,6 +2271,34 @@ export class PluginBridge extends EventEmitter {
       sess.ws.send(JSON.stringify({ id: `toast-${uuid()}`, method: 'notify', params: { message, timeout: timeoutMs }, timeoutMs: 5000 }));
       return true;
     } catch { return false; }
+  }
+
+  // A toast with an optional action button that reports how it ended ('toast-end' event). Needs the plugin
+  // capability 'toasts'; without it a plain toast is shown and nothing is reported. `persistent` = no timeout.
+  toastShow(sessionId: string, toastId: string, message: string, button: string | null, timeoutMs: number | null): boolean {
+    const sess = this.sessions.get(sessionId);
+    if (!sess || sess.helloAt === 0 || sess.ws.readyState !== 1) return false;
+    if (!(sess.capabilities ?? []).includes('toasts')) return this.toast(sessionId, message, timeoutMs ?? 8000);
+    try {
+      sess.ws.send(JSON.stringify({ id: `toast-${uuid()}`, method: 'toast', params: { toastId, message, ...(button ? { button } : {}), ...(timeoutMs === null ? { persistent: true } : { timeout: timeoutMs }) }, timeoutMs: 5000 }));
+      return true;
+    } catch { return false; }
+  }
+  toastCancel(sessionId: string, toastId: string): void {
+    const sess = this.sessions.get(sessionId);
+    if (!sess || sess.helloAt === 0 || sess.ws.readyState !== 1 || !(sess.capabilities ?? []).includes('toasts')) return;
+    try { sess.ws.send(JSON.stringify({ id: `toast-${uuid()}`, method: 'toast_cancel', params: { toastId }, timeoutMs: 5000 })); } catch { /* going away */ }
+  }
+
+  // What a restart would cut, across every file: calls sent or queued, plus calls that timed out but may still be
+  // running in a window. `files` maps each open file (newest window each) to the window a toast goes to.
+  restartLoad(): { running: number; files: Map<string, { sessionId: string; toasts: boolean }> } {
+    let queued = 0;
+    for (const q of this.queues.values()) queued += q.total;
+    for (const q of this.writeQueues.values()) queued += q.total;
+    const files = new Map<string, { sessionId: string; toasts: boolean }>();
+    for (const [id, e] of this.distinctOpenFiles()) files.set(id, { sessionId: e.newest.id, toasts: (e.newest.capabilities ?? []).includes('toasts') });
+    return { running: this.pending.size + queued + this.late.running(() => true).length, files };
   }
 
   sendTo(sessionId: string, msg: Record<string, unknown>) {

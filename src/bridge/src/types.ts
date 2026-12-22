@@ -153,7 +153,7 @@ export interface McpSession {
   id: string;
   // Resolved live pin: the plugin session id this agent is routed to now.
   // Cleared and re-resolved from `bind` when that session dies (Figma
-  // respawns plugin iframes every ~1–3min, new sessionId each time).
+  // replaces plugin iframes at times of its own choosing, new sessionId each time).
   activeFileId: string | null;
   // What file this agent WANTS — its durable binding, independent of how
   // many other files are open. Set by set_active_file (runtime) or a

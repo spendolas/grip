@@ -54,6 +54,7 @@ import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
 import { downloadPrefixFor, overridesAllowed } from './update-policy.js';
 import type { PluginBridge } from './ws-server.js';
+import { TEXT } from './update-restart.js';
 
 export const DEFAULT_RELEASES_API = FLAVOUR.releasesApi;
 
@@ -760,7 +761,7 @@ export function syncPluginCopies(): CopySyncResult {
 // gets it). The marker only counts for the version it announces and for ten minutes.
 
 const UPDATE_MARKER_TTL_MS = 10 * 60 * 1000;
-export interface UpdateMarker { version: string; from: string; at: string; refreshed: number }
+export interface UpdateMarker { version: string; from: string; at: string; refreshed: number; cut?: number }
 function markerPath() { return join(gripHome(), 'update-done.json'); }
 
 export function writeUpdateMarker(m: UpdateMarker): void {
@@ -777,7 +778,14 @@ export function readUpdateMarker(now: number = Date.now()): UpdateMarker | null 
     if (!fresh) { try { rmSync(markerPath(), { force: true }); } catch { /* ignore */ } }
     return null;
   }
-  return { version: j.version, from: j.from, at: j.at, refreshed: Number.isFinite(j.refreshed) ? Number(j.refreshed) : 0 };
+  return { version: j.version, from: j.from, at: j.at, refreshed: Number.isFinite(j.refreshed) ? Number(j.refreshed) : 0, ...(Number(j.cut) > 0 ? { cut: Number(j.cut) } : {}) };
+}
+
+// A forced restart cut `n` running calls: the restarted bridge says so in its "back" toast.
+export function markUpdateCut(n: number): void {
+  const j = readJson(markerPath());
+  if (!j || !(n > 0)) return;
+  try { atomicWrite(markerPath(), Buffer.from(JSON.stringify({ ...j, cut: n }) + '\n')); } catch { /* advisory */ }
 }
 
 // ---------- the agent helps only when nothing else can ----------
@@ -1472,6 +1480,30 @@ export function isManagedInstall(): boolean {
   } catch { return false; }
 }
 
+// The update flow (update-flow.ts) the plugin strip's click goes through, when the daemon runs it.
+let updateFlow: { start(version: string, sessionId: string): unknown } | null = null;
+export function setUpdateFlow(f: typeof updateFlow): void { updateFlow = f; }
+
+// What the flow's install step does: the same install as every route, without scheduling a restart.
+export async function installForFlow(bridge: PluginBridge, version: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    const r = await installUpdate({ version, plugins: pluginInfos(bridge) });
+    if (r.status === 'updated') return { ok: true };
+    if (r.status === 'version_changed') return { ok: false, reason: `Grip ${r.to} is now the latest release, not ${version}` };
+    if (r.status === 'incompatible_plugin' || r.status === 'plugins_unverifiable') return { ok: false, reason: r.reason ?? r.status };
+    if (r.status === 'clone_install') return { ok: false, reason: 'this is a developer install, update it with git pull' };
+    if (r.status === 'up_to_date') return { ok: false, reason: 'Grip is already up to date' };
+    return { ok: false, reason: r.status.replace(/_/g, ' ') };
+  } catch (err) { return { ok: false, reason: (err as Error).message }; }
+}
+
+// The flow's restart: record how many calls it cut, then the usual hook.
+export function restartAfterInstall(cut: number): void {
+  markUpdateCut(cut);
+  const hook = restartHook;
+  if (hook) setTimeout(() => { try { hook(); } catch (err) { logErr(`update: restart failed: ${(err as Error).message}`); } }, 300);
+}
+
 // install, then (daemon only) schedule the restart ~1s out so the tool/WS
 // response has flushed. The new process comes from ~/.grip/grip-bridge.mjs.
 export async function installAndScheduleRestart(o: InstallOptions): Promise<InstallResult> {
@@ -1540,7 +1572,7 @@ export function readDaemonPlugins(): PluginInfo[] | null {
 // their own; stdio ones are re-spawned by the next shim reconnect.
 // The front (front.ts) holds agents' direct connections and outlives daemon restarts; a reinstall or rollback
 // stops it too, or it would stay on the old code. Same proof as for the daemon: the command line.
-function stopFront(): void {
+export function stopFront(): void {
   try {
     const pid = Number(readFileSync(`${statusFilePath()}.front`, 'utf8'));
     if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return;
@@ -1651,7 +1683,7 @@ export function wireUpdateToBridge(bridge: PluginBridge): () => void {
       const fileKey = `${p.fileKey ?? ''}|${p.fileName ?? ''}`;
       if (marker && !confirmed.has(fileKey)) {
         confirmed.add(fileKey);
-        parts.push(`Grip updated to ${marker.version}.`);
+        parts.push(marker.cut ? TEXT.cut(marker.cut) : TEXT.back(marker.version));
       }
       if (installed && !hold && isSemver(p.pluginVersion) && compareSemver(p.pluginVersion, installed) < 0) {
         const id = `${p.fileName ?? ''}|${p.pluginVersion}|${installed}`;
@@ -1713,6 +1745,12 @@ export function wireUpdateToBridge(bridge: PluginBridge): () => void {
         if (why) {
           bridge.sendTo(e.sessionId, { type: 'update_result', status: 'error', code: 'incompatible_plugin', message: why });
           bridge.pushUpdate(e.sessionId, true);
+          return;
+        }
+        // The strip's click goes through the flow (announce, wait for idle, install, restart) when this window can
+        // show buttons and this bridge can restart itself; anything else installs at once, as before.
+        if (updateFlow && restartHook && restartManaged && [...bridge.restartLoad().files.values()].some((v) => v.sessionId === e.sessionId && v.toasts)) {
+          updateFlow.start(ver, e.sessionId);
           return;
         }
         const r = await installAndScheduleRestart({ version: ver, plugins });

@@ -120,9 +120,13 @@ if (process.platform === 'darwin') {
   assert.strictEqual(R.migrateLauncher(home), true);
   const after = readFileSync(launcher, 'utf8');
   assert.ok(after.includes(`GRIP_SUPERVISED=1 "${R.runtimeNodePath(home)}" "/x/.grip/grip-bridge.mjs" --daemon --persistent &`), after);
-  assert.ok(after.startsWith('#!/bin/bash') && after.includes('sleep 5'), 'the rest of the script is unchanged');
+  assert.ok(after.startsWith('#!/bin/bash') && after.includes('sleep 1\n') && !after.includes('sleep 5'), 'the pause before a restart is 1 s, the rest of the script is unchanged');
   assert.ok(statSync(launcher).mode & 0o100, 'still executable');
   assert.strictEqual(R.migrateLauncher(home), false, 'idempotent');
+  // a current launcher that still has the old 5 s pause is shortened
+  writeFileSync(launcher, after.replace('sleep 1\n', 'sleep 5\n'), { mode: 0o755 });
+  assert.strictEqual(R.migrateLauncher(home), true, 'only the pause changes');
+  assert.strictEqual(readFileSync(launcher, 'utf8'), after);
   assert.deepStrictEqual(readdirSync(dir), ['grip-daemon'], 'no temp file left');
   // a launcher from before the runtime: no GRIP_SUPERVISED prefix (the 0.16.0 updater gap: it was never migrated)
   writeFileSync(launcher, before.replace('GRIP_SUPERVISED=1 ', ''), { mode: 0o755 });

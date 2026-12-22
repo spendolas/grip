@@ -108,6 +108,14 @@ rogue.send({ scriptLog: true, id: 'guess', line: 'x' });
 await waitFor(() => rogue.closed !== null);
 assert.equal(rogue.closed, 4403);
 assert.ok(!helloed('Rogue'), 'the rogue never becomes a routable plugin');
+// the "said hello without pairing" line is written once per origin per 5 minutes, not on every reconnect
+{
+  const lines = []; const write = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (chunk, ...rest) => { if (String(chunk).includes('said hello without pairing')) lines.push(String(chunk)); return write(chunk, ...rest); };
+  for (let i = 0; i < 4; i++) { const r = await client(); r.hello('Again' + i, 'KEY'); await waitFor(() => r.closed !== null); }
+  process.stderr.write = write;
+  assert.equal(lines.length, 0, 'four more unpaired hellos from the same origin add no log lines: ' + lines.join(''));
+}
 assert.equal(events.length, 0, 'no event from an unpaired socket reaches an agent');
 
 // 2c. pair_request while not allowed: denied (no window, tokens exist)

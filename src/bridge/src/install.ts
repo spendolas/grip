@@ -321,7 +321,7 @@ function daemonMac() {
     `  GRIP_SUPERVISED=1 "${NODE_BIN}" "${ENTRY}" --daemon --persistent &`,
     '  CHILD=$!',
     '  wait "$CHILD"',
-    '  sleep 5',
+    '  sleep 1',
     'done',
     '',
   ].join('\n'));
