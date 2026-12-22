@@ -125,7 +125,8 @@ export class HttpServer {
 
   private passOn(req: IncomingMessage, res: ServerResponse) {
     if (req.method === 'POST') { this.passing++; res.once('close', () => { this.passing--; }); }
-    const up = httpRequest({ host: '127.0.0.1', port: this.port, method: req.method, path: req.url, headers: { ...req.headers, connection: 'close' } }, (r) => {
+    // A connection of its own: the shared pool would offer the next request one that the new process is closing.
+    const up = httpRequest({ agent: false, host: '127.0.0.1', port: this.port, method: req.method, path: req.url, headers: { ...req.headers, connection: 'close' } }, (r) => {
       res.writeHead(r.statusCode ?? 502, { ...r.headers, connection: 'close' });
       r.pipe(res);
     });

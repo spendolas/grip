@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { get } from 'node:http';
+import { Agent, get, request } from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
@@ -31,6 +31,14 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 const waitFor = async (what, pred, ms = 15_000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await pred()) return; await sleep(50); } throw new Error('timed out: ' + what); };
 // a request on a connection of its own (fetch shares its pool with the MCP clients in this process)
 const bare = () => new Promise((resolve, reject) => { get({ host: '127.0.0.1', port: http, path: '/', agent: false }, (r) => { r.resume(); r.on('end', resolve); r.on('error', reject); }).on('error', reject); });
+// a call on a kept-alive connection opened before the move: it reaches the old front, which must pass it on
+const pool = new Agent({ keepAlive: true, maxSockets: 6 });
+const pooled = (sid) => new Promise((resolve, reject) => {
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1e6 + Math.floor(Math.random() * 1e6), method: 'tools/call', params: { name: 'grip_health', arguments: {} } });
+  const q = request({ host: '127.0.0.1', port: http, path: '/mcp', method: 'POST', agent: pool, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-session-id': sid, 'content-length': Buffer.byteLength(body) } },
+    (r) => { let t = ''; r.on('data', (d) => (t += d)); r.on('end', () => resolve(`${r.statusCode} ${/"result"/.test(t)}`)); });
+  q.on('error', reject); q.end(body);
+});
 let closing = false;
 const plugin = (fileKey, fileName) => { const go = () => { const s = new WebSocket(`ws://127.0.0.1:${ws}`); s.on('error', () => {}); s.on('close', () => { if (!closing) setTimeout(go, 100); });
   s.on('message', (d) => { if (JSON.parse(d).kind === 'welcome') s.send(JSON.stringify({ kind: 'hello', version: '0.16.1', fileKey, fileName, currentPageId: '0:1', currentPageName: 'P' })); }); }; go(); };
@@ -61,8 +69,16 @@ try {
     (async () => { while (run) { try { await bare(); fresh++; } catch (e) { refused++; lost.push(`${Date.now()} ${e.code} ${e.message}`); } await sleep(5); } })(),
   ];
   await sleep(300);
+  await Promise.all(Array.from({ length: 6 }, () => pooled(b.id)));      // open the kept-alive connections
+  const warm = setInterval(() => { void pooled(b.id).catch(() => {}); }, 400);
   appendFileSync(entry, '\n// a new version\n');
   await waitFor('a new front', () => front() > 0 && front() !== was);
+  clearInterval(warm);
+  // the first front() read may come a moment before the old one has stopped accepting, so warm sockets are certain
+  for (let i = 0; i < 4; i++) {
+    const got = await Promise.all(Array.from({ length: 6 }, () => pooled(b.id)));
+    assert.deepEqual(got, Array(6).fill('200 true'), `passed on, round ${i + 1}`);
+  }
   await waitFor('the old front to exit', () => !alive(was));
   await sleep(1000);
   run = false; await Promise.all(busy);
