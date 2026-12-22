@@ -35,7 +35,7 @@ export type ToolCategory =
   | 'library' | 'assets' | 'storage' | 'subscribe' | 'misc';
 
 export const TOOL_CATEGORIES: Record<ToolCategory, string[]> = {
-  meta: ['grip_health', 'grip_diagnose', 'list_files', 'set_active_file', 'on_file', 'copy_between_files', 'snapshot', 'get_page_context', 'grip_capabilities',
+  meta: ['grip_health', 'grip_diagnose', 'list_files', 'set_active_file', 'on_file', 'copy_between_files', 'snapshot', 'get_page_context', 'grip_capabilities', 'get_result', 'wait_idle',
     'grip_load_tools', 'grip_update'],
   read: ['get_document', 'get_page', 'get_node', 'get_nodes', 'get_selection', 'get_styles', 'get_variables',
     'get_components', 'search_nodes', 'find_with_criteria', 'get_plugin_data', 'get_overrides', 'get_instances',
@@ -393,6 +393,18 @@ export const TOOLS: ToolDef[] = [
     }),
   },
   {
+    name: 'wait_idle',
+    description: 'Wait for timed-out calls; do not retry.',
+    detail: 'After request_timeout or plugin_busy the call is usually still running. wait_idle {callId?, timeoutMs?} waits (default 30000, max 110000) until it answers or the plugin goes away; without callId, every timed-out call of yours or on your file. It never talks to the plugin and never retries anything. Returns {idle, waitedMs, running[], finished[]}; if idle is false call it again.',
+    schema: z.object({ callId: z.string().optional(), timeoutMs: z.number().int().nonnegative().optional() }),
+  },
+  {
+    name: 'get_result',
+    description: 'Outcome of a timed-out callId.',
+    detail: 'get_result {callId} returns {state: running|done|failed|lost|unknown, result?, error?, logs?, note?}. Results are kept in memory for 10 minutes (20 calls, 5MB); a result over the read cap is not kept. Only the agent that made the call sees its result.',
+    schema: z.object({ callId: z.string() }),
+  },
+  {
     name: 'grip_measure',
     description:
       "Report how run_script is being used: the share of calls matching each pattern that a dedicated tool replaces. {since?, source?}. More: grip_capabilities.",
@@ -492,9 +504,17 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_components',
-    description: 'Returns all local components and component sets, with property definitions, documentation links, and remote flag.',
+    description: 'Components/sets of the current page; pages (names), scope or allPages.',
+    detail: 'Returns {components, sets}. Scope: scope (subtree) > pages (page names or ids) > pageIds > allPages > current page. Pages are searched one at a time and Figma is released between them. Property definitions come by default only with scope/pageIds (includePropertyDefinitions overrides). maxResults default 500. A scan that runs out of time or results returns partial:true, pages{remaining[]} and nextPageCursor/nextNodeCursor: pass them back as pageCursor/nodeCursor.',
     schema: z.object({
       includePropertyDefinitions: z.boolean().optional(),
+      scope: z.string().optional(),
+      pages: z.array(z.string()).optional(),
+      pageIds: z.array(z.string()).optional(),
+      allPages: z.boolean().optional(),
+      maxResults: z.number().int().positive().optional(),
+      pageCursor: z.number().int().nonnegative().optional(),
+      nodeCursor: z.number().int().nonnegative().optional(),
     }),
   },
   {
@@ -502,9 +522,10 @@ export const TOOLS: ToolDef[] = [
     description:
       'Find nodes by type(s), name (substring/regex), text, fill hex, or audit predicates (fillType/hasStyle/hasBoundVariable). Scope: page(s)/subtree/all pages. Paginated. grip_capabilities {tool:\'search_nodes\'} has predicate + scope shapes.',
     detail:
-      "Scope precedence: scope=<nodeId subtree> > pageIds=[<pageId>,…] (loads ONLY those pages — batch 5–10/call to search a big multi-page file without loadAllPagesAsync timing out) > allPages (lazily loads pages one at a time as it reaches them — never loadAllPagesAsync; add maxPages=N [+pageCursor, default 0] to bound pages loaded per call and get nextPageCursor back, auto-iterating a 97-page file in bounded calls) > pageId (one page) > current page. allPages is time-budgeted per call (timeBudgetMs, default 10000, capped 55000, under the 60s bridge timeout): if the budget trips mid-run it returns `partial:true`, `pages` ({total, searchedThrough, complete, remaining[], remainingCount, slowPages[] (load ≥1.5s)}), a `hint` and `nextPageCursor`/`nextNodeCursor` (feed both back to resume — nextNodeCursor resumes mid-page when a typed search was mid-way through a page's findAllWithCriteria results; an untyped page is atomic and resumes at its start) instead of the whole request timing out, so one pathological page can't take down the request. Predicates AND together and filter during the plugin's walk (only matches returned), riding the findAllWithCriteria fast path when `type` is set. fillType: match if any fill paint is SOLID|IMAGE|VIDEO|SHADER|GRADIENT_LINEAR|GRADIENT_RADIAL|GRADIENT_ANGULAR|GRADIENT_DIAMOND, or GRADIENT for any gradient subtype (guards figma.mixed). hasStyle:true → nodes with any bound style (fill/stroke/text/effect/grid StyleId). hasBoundVariable:true → nodes with >=1 boundVariables entry. fillHex matches any SOLID fill (#RRGGBB). Passing `properties` (array of field names) returns those serialized fields per match instead of just {id,name,type,parentId} — bounded to the returned slice (not the full match set) — so 'find X, show its Y' is one call instead of search_nodes then get_nodes.",
+      "Scope precedence: scope=<nodeId subtree> > pageIds=[<pageId>,…] (loads ONLY those pages — batch 5–10/call to search a big multi-page file without loadAllPagesAsync timing out) > allPages (lazily loads pages one at a time as it reaches them — never loadAllPagesAsync; add maxPages=N [+pageCursor, default 0] to bound pages loaded per call and get nextPageCursor back, auto-iterating a 97-page file in bounded calls) > pageId (one page) > current page. every search is time-budgeted per call (timeBudgetMs, default and cap 8000): if the budget trips mid-run it returns `partial:true`, `pages` ({total, searchedThrough, complete, remaining[], remainingCount,}), a `hint` and `nextPageCursor`/`nextNodeCursor` (feed both back to resume — nextNodeCursor resumes mid-page when a typed search was mid-way through a page's findAllWithCriteria results; an untyped page is atomic and resumes at its start) instead of the whole request timing out, so one pathological page can't take down the request. Predicates AND together and filter during the plugin's walk (only matches returned), riding the findAllWithCriteria fast path when `type` is set. fillType: match if any fill paint is SOLID|IMAGE|VIDEO|SHADER|GRADIENT_LINEAR|GRADIENT_RADIAL|GRADIENT_ANGULAR|GRADIENT_DIAMOND, or GRADIENT for any gradient subtype (guards figma.mixed). hasStyle:true → nodes with any bound style (fill/stroke/text/effect/grid StyleId). hasBoundVariable:true → nodes with >=1 boundVariables entry. fillHex matches any SOLID fill (#RRGGBB). Passing `properties` (array of field names) returns those serialized fields per match instead of just {id,name,type,parentId} — bounded to the returned slice (not the full match set) — so 'find X, show its Y' is one call instead of search_nodes then get_nodes.",
     schema: z.object({
       pageId: z.string().optional(),
+      pages: z.array(z.string()).optional(),
       pageIds: z.array(z.string()).optional(),
       scope: z.string().optional(),
       allPages: z.boolean().optional(),
@@ -536,6 +557,7 @@ export const TOOLS: ToolDef[] = [
       pageId: z.string().optional(),
       allPages: z.boolean().optional(),
       maxNodes: z.number().int().positive().optional(),
+      timeBudgetMs: z.number().int().positive().optional(),
     }),
   },
   {
@@ -1173,8 +1195,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_style_consumers',
-    description: 'List nodes that consume a given style. Useful for refactor / cleanup.',
-    schema: z.object({ styleId: z.string() }),
+    description: 'List nodes using a style. Searches the whole file: needs wholeFile:true.',
+    schema: z.object({ styleId: z.string(), wholeFile: z.boolean().optional() }),
   },
   {
     name: 'trigger_undo',
@@ -1293,7 +1315,7 @@ export const TOOLS: ToolDef[] = [
     detail: "op=set: override the active mode for a variable collection on a specific node (was set_explicit_variable_mode) — {nodeId, collectionId, modeId}. op=clear: clear a per-node mode override (was clear_explicit_variable_mode) — {nodeId, collectionId}.",
     schema: z.object({ op: z.enum(['set', 'clear']) }).passthrough(),
   },
-  { name: 'get_instances', description: 'Find every instance of a COMPONENT or COMPONENT_SET.', schema: z.object({ componentId: z.string() }) },
+  { name: 'get_instances', description: 'Every instance of a COMPONENT(_SET). Searches the whole file in one uninterruptible call: needs wholeFile:true.', schema: z.object({ componentId: z.string(), wholeFile: z.boolean().optional() }) },
   { name: 'import_component_set_by_key', description: 'Import a component set from team library.', schema: z.object({ key: z.string() }) },
   { name: 'outline_stroke', description: 'Outline a single node\'s stroke into a vector. Returns the new node.', schema: z.object({ nodeId: z.string() }) },
   { name: 'rescale', description: 'Proportional resize by a factor.', schema: z.object({ nodeId: z.string(), factor: z.number().positive() }) },
@@ -1339,6 +1361,7 @@ export const TOOLS: ToolDef[] = [
       scope: z.string().optional(),
       pageId: z.string().optional(),
       allPages: z.boolean().optional(),
+      pageCursor: z.number().int().nonnegative().optional(),
       budget: z.number().int().positive().optional(),
       chunk: z.number().int().positive().optional(),
     }),
@@ -1400,7 +1423,7 @@ export const TOOLS: ToolDef[] = [
     description:
       "Run JS in the Figma plugin sandbox, for custom logic and what no tool covers. Async IIFE (`await` ok); return JSON → `{result, logs[], ms}`. Runs on Figma's single main thread and cannot be interrupted: a sync loop freezes Figma, so Grip REJECTS freeze patterns (`run_script_rejected`). " + RUN_SCRIPT_PREFER_LINE + " More: grip_capabilities {tool:'run_script'}.",
     detail:
-      "Scope: `args`, `figma`, `serializeNode(n,opts)`, `coerce(v)`, `asIds(v)`, `log(...)`, `getNode(id)`, and the GENTLE bulk helpers `findNodes(query)`, `forEachNode(itemsOrQuery, fn, {chunk,budget})`, `mapNodes(...)`, `yieldNow()`. Do it the gentle way: `await forEachNode(findNodes({types:['TEXT']}), n => { n.opacity = 0.5 })` walks in yielding chunks; `findNodes({types,scope,name})` is a fast typed query (findAllWithCriteria); `await yieldNow()` breathes inside any hand-written loop and is SELF-PACING — it only does a real (throttled) thread yield about twice a second, so calling it every iteration is cheap (bounded work does zero real yields). For uniform bulk edits prefer the `map_nodes` tool (no JS). Keep returned payloads small (ids/counts, not deep trees). The injected `getNode(id)` fast-fails a removed/invalid id (node_not_found) instead of hanging. Default budget is 10s; pass `timeoutMs` (max 120000) for a known-heavy script. If a MUTATING script times out it may have PARTIALLY applied — re-read before retrying, never blind-retry. Guard detail: a frozen synchronous loop is unrecoverable until the tab is reloaded, so Grip inspects submitted code before eval and rejects freeze patterns — while(true)/for(;;) and page/document-wide figma.currentPage|root.findAll(...) — with a `run_script_rejected` error naming the problem and the better tool.",
+      "Scope: `args`, `figma`, `serializeNode(n,opts)`, `coerce(v)`, `asIds(v)`, `log(...)`, `getNode(id)`, and the GENTLE bulk helpers `findNodes(query)`, `forEachNode(itemsOrQuery, fn, {chunk,budget})`, `mapNodes(...)`, `yieldNow()`. Do it the gentle way: `await forEachNode(findNodes({types:['TEXT']}), n => { n.opacity = 0.5 })` walks in yielding chunks; `findNodes({types,scope,name})` is a fast typed query (findAllWithCriteria); `await yieldNow()` breathes inside any hand-written loop and is SELF-PACING — it only does a real (throttled) thread yield about twice a second, so calling it every iteration is cheap (bounded work does zero real yields). For uniform bulk edits prefer the `map_nodes` tool (no JS). Keep returned payloads small (ids/counts, not deep trees). The injected `getNode(id)` fast-fails a removed/invalid id (node_not_found) instead of hanging. A timeout gives a callId: use wait_idle / get_result, never retry blindly. Default budget is 10s; pass `timeoutMs` (max 120000) for a known-heavy script. If a MUTATING script times out it may have PARTIALLY applied — re-read before retrying, never blind-retry. Guard detail: a frozen synchronous loop is unrecoverable until the tab is reloaded, so Grip inspects submitted code before eval and rejects freeze patterns — while(true)/for(;;) and page/document-wide figma.currentPage|root.findAll(...) — with a `run_script_rejected` error naming the problem and the better tool.",
     schema: z.object({
       code: z.string(),
       args: z.any().optional(),
@@ -1482,7 +1505,7 @@ for (const t of TOOLS) {
 // Tools that never reach the plugin: on_file refuses them as targets.
 export const ON_FILE_REFUSED: ReadonlySet<string> = new Set([
   'on_file', 'copy_between_files', 'list_files', 'set_active_file', 'grip_health', 'grip_diagnose', 'grip_capabilities',
-  'grip_load_tools', 'grip_update', 'subscribe', 'grip_measure',
+  'grip_load_tools', 'grip_update', 'subscribe', 'grip_measure', 'get_result', 'wait_idle',
 ]);
 
 // The "you want X, call Y" table (script-hints.ts PREFER_TABLE) goes into run_script's detail too.
@@ -1635,7 +1658,16 @@ function baseInputSchema(name: string): Record<string, unknown> {
     case 'get_components':
       return {
         type: 'object',
-        properties: { includePropertyDefinitions: { type: 'boolean' } },
+        properties: {
+          includePropertyDefinitions: { type: 'boolean' },
+          scope: { type: 'string' },
+          pages: { type: 'array', items: { type: 'string' }, description: 'Page names or ids' },
+          pageIds: { type: 'array', items: { type: 'string' } },
+          allPages: { type: 'boolean' },
+          maxResults: { type: 'integer' },
+          pageCursor: { type: 'integer' },
+          nodeCursor: { type: 'integer' },
+        },
         additionalProperties: false,
       };
     case 'search_nodes':
@@ -1644,10 +1676,11 @@ function baseInputSchema(name: string): Record<string, unknown> {
         properties: {
           pageId: { type: 'string' },
           pageIds: { type: 'array', items: { type: 'string' }, description: 'Search ONLY these pages (loads just them; batch 5-10/call for big multi-page files instead of allPages)' },
+          pages: { type: 'array', items: { type: 'string' }, description: 'Search ONLY these pages, by name or id' },
           scope: { type: 'string', description: 'Subtree root nodeId' },
           maxPages: { type: 'integer', description: 'With allPages: bound pages loaded per call; returns nextPageCursor if more remain (auto-iterate a big file without loading all)' },
           pageCursor: { type: 'integer', description: 'With allPages+maxPages: resume from this page index (feed back nextPageCursor)' },
-          timeBudgetMs: { type: 'integer', description: 'allPages: ms budget before returning partial + cursor (default 10000, cap 55000, under the 60s bridge timeout). A partial result has pages{total,searchedThrough,remaining[],slowPages[]} + hint with the cursor to resume' },
+          timeBudgetMs: { type: 'integer', description: 'ms budget before returning partial + cursor (default and cap 8000). A partial result has pages{total,searchedThrough,remaining[]} + hint with the cursor to resume' },
           nodeCursor: { type: 'integer', description: 'Resume mid-page: node index within nextPageCursor page (feed back nextNodeCursor)' },
           allPages: { type: 'boolean' },
           name: { type: 'string', description: 'Substring (case-insensitive)' },
@@ -2410,7 +2443,7 @@ function baseInputSchema(name: string): Record<string, unknown> {
     case 'get_style_consumers':
       return {
         type: 'object',
-        properties: { styleId: { type: 'string' } },
+        properties: { styleId: { type: 'string' }, wholeFile: { type: 'boolean' } },
         required: ['styleId'],
         additionalProperties: false,
       };

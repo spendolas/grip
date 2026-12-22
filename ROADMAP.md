@@ -3,9 +3,19 @@
 Grip is published **privately to an organization**. This document is the plan for
 reaching a wider audience, and the constraint that shapes it.
 
-Status: design, not implementation. Facts marked *verified* were checked against
-the shipped typings or observed live; the rest is reasoning and should be
-prototyped before anyone bets on it.
+**Status, 22 December 2026.** Most of this has shipped; read the sections below as the
+reasoning behind it, not as a to-do list.
+
+- Shipped: the self-seeded file id (`fileUid`, with a real `fileKey` always preferred and
+  duplicates told apart by name), per-file routing and binding, signed releases
+  with in-place updates, a private Node runtime, the `grip-install.zip` installer,
+  and pairing between plugin and bridge.
+- Not built: the amber confirmation handshake and the pulse patterns.
+- Decided: a Community listing is not supported for the time being (22 December 2026),
+  so the tiering and the open questions at the end are parked.
+
+Facts marked *verified* were checked against the shipped typings or observed live; the
+rest is reasoning and should be prototyped before anyone bets on it.
 
 ## The constraint
 
@@ -41,7 +51,7 @@ file. All files then look identical, which takes out:
 - sticky re-binding after a plugin reconnect, which resolves by fileKey
 
 Binding by **file name** and by **sessionId** survives, because `root.name` is not
-gated. All 150 tools, every read and write, and single-file use are unaffected.
+gated. Every tool, every read and write, and single-file use are unaffected.
 This is a targeting regression, not a functional one.
 
 ## The plan: a self-seeded file id
@@ -268,7 +278,7 @@ This is a genuine tier rather than a crippled build:
 
 | | Public (Community) | Org-private / dev import |
 |---|---|---|
-| All 150 tools | yes | yes |
+| Every tool | yes | yes |
 | Multi-file routing | by name, session id, seeded id | plus fileKey and URL |
 | Deep links | no (unless a URL is pasted) | yes |
 

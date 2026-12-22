@@ -196,6 +196,12 @@ let eventsWired = false;
 // Bridge-side snapshot cache (snapshot.ts): one store for the daemon, invalidated by change events.
 const snapshotStore = new SnapshotStore();
 
+// A planned restart: calls already running finish; new ones from agents that cannot hold them are told to retry.
+let draining = false;
+let toolCalls = 0;
+export function beginDraining(): void { draining = true; }
+export function runningToolCalls(): number { return toolCalls; }
+
 function wireBridgeEvents(bridge: PluginBridge) {
   if (eventsWired) return;
   eventsWired = true;
@@ -362,11 +368,19 @@ export function createSession(bridge: PluginBridge): LiveSession {
       process.stderr.write(`[grip] warn ${sid} run_script heavy page-wide findAll\n`);
       try { void server.sendLoggingMessage({ level: 'warning', logger: 'grip', data: HEAVY_WALK_WARNING }).catch(() => {}); } catch { /* best effort */ }
     }
-    const res = await callContext.run(ctx, () => handleCall(name, args));
-    if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS || ctx.retryAfterMs !== undefined) {
+    // Draining for a restart: an agent whose shim holds calls was answered until it started holding; anyone
+    // else is told plainly, instead of having the connection drop under the call.
+    if (draining && !session.holdsOnRestart) {
+      return { content: [{ type: 'text' as const, text: 'bridge_restarting: Grip is restarting to update. Nothing was done; retry in a few seconds.' }], isError: true };
+    }
+    toolCalls++;
+    let res: Awaited<ReturnType<typeof handleCall>>;
+    try { res = await callContext.run(ctx, () => handleCall(name, args)); } finally { toolCalls--; }
+    if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS || ctx.retryAfterMs !== undefined || ctx.callId !== undefined) {
       const meta: Record<string, unknown> = { ...((res as any)._meta ?? {}) };
       if ((ctx.queuedMs ?? 0) >= QUEUED_NOTE_MS) meta['grip/queuedMs'] = ctx.queuedMs;
       if (ctx.retryAfterMs !== undefined) meta['grip/retryAfterMs'] = ctx.retryAfterMs;
+      if (ctx.callId !== undefined) meta['grip/callId'] = ctx.callId;
       (res as any)._meta = meta;
     }
     // Update notice: ONE extra text block on the first SUCCESSFUL result of
@@ -651,6 +665,12 @@ export function createSession(bridge: PluginBridge): LiveSession {
         listing = bridge.fileListing(session, otherSessions(session));
       }
       return okResult(listing);
+    }
+    if (name === 'get_result') {
+      return okResult(bridge.getResult((parsed.data as { callId: string }).callId, session));
+    }
+    if (name === 'wait_idle') {
+      return okResult(await bridge.waitIdle(session, parsed.data as { callId?: string; timeoutMs?: number }));
     }
     if (name === 'grip_measure') {
       try { return okResult(await measureScripts(parsed.data as MeasureArgs)); } catch (err) { return errorResult((err as Error).message); }

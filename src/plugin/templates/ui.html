@@ -108,7 +108,7 @@
       let updLatest = null;       // version the bridge offered (null = nothing to offer)
       let updCurrent = '';        // the bridge's own version, from the same frame
       let updHeadline = '';       // one-line release summary (may be empty)
-      let updPhase = 'idle';      // idle | updating | failed
+      let updPhase = 'idle';      // idle | pending | updating | failed
       let updClone = false;       // the bridge said: developer (git clone) install, never updated in place
       let updError = '';          // short reason of the last failure
       let updFlash = false;       // the red flash on screen is an update failure, not "no bridge"
@@ -318,6 +318,7 @@
           return foreignAlert;
         }
         if (updLatest && updClone) return 'Update available (developer install)';
+        if (offered && updPhase === 'pending') return 'Update ready, restarts when agents are idle';
         if (bridgeOutdated()) return bridgeHearsUpdates() ? 'Bridge update needed. Click to update' : 'Bridge update needed. Click for steps';
         if (offered && updPhase === 'failed') return 'Update failed. Click to retry';
         if (offered) return 'Update available. Click to install';
@@ -483,9 +484,17 @@
         setUpdTimer(null);
         if (msg.status === 'updated') {
           // restart 'scheduled': the bridge is about to restart; the reconnect clears us.
-          if (msg.restart === 'scheduled') { render(); return; }
+          if (msg.restart === 'scheduled') { updPhase = 'updating'; render(); return; }
           // Installed, but no automatic restart: nothing left to click.
           clearUpdate();
+          render();
+        } else if (msg.status === 'pending') {
+          // The bridge waits for the agents to be idle (its toast says so); the strip stays purple and clickable.
+          updPhase = 'pending';
+          render();
+        } else if (msg.status === 'ended') {
+          // The wait ended without an update (cancelled, gave up, failed): the offer is back as it was.
+          updPhase = 'idle';
           render();
         } else if (msg.status === 'already_installing') {
           render();

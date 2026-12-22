@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -120,9 +120,13 @@ if (process.platform === 'darwin') {
   assert.strictEqual(R.migrateLauncher(home), true);
   const after = readFileSync(launcher, 'utf8');
   assert.ok(after.includes(`GRIP_SUPERVISED=1 "${R.runtimeNodePath(home)}" "/x/.grip/grip-bridge.mjs" --daemon --persistent &`), after);
-  assert.ok(after.startsWith('#!/bin/bash') && after.includes('sleep 5'), 'the rest of the script is unchanged');
+  assert.ok(after.startsWith('#!/bin/bash') && after.includes('sleep 1\n') && !after.includes('sleep 5'), 'the pause before a restart is 1 s, the rest of the script is unchanged');
   assert.ok(statSync(launcher).mode & 0o100, 'still executable');
   assert.strictEqual(R.migrateLauncher(home), false, 'idempotent');
+  // a current launcher that still has the old 5 s pause is shortened
+  writeFileSync(launcher, after.replace('sleep 1\n', 'sleep 5\n'), { mode: 0o755 });
+  assert.strictEqual(R.migrateLauncher(home), true, 'only the pause changes');
+  assert.strictEqual(readFileSync(launcher, 'utf8'), after);
   assert.deepStrictEqual(readdirSync(dir), ['grip-daemon'], 'no temp file left');
   // a launcher from before the runtime: no GRIP_SUPERVISED prefix (the 0.16.0 updater gap: it was never migrated)
   writeFileSync(launcher, before.replace('GRIP_SUPERVISED=1 ', ''), { mode: 0o755 });
@@ -137,6 +141,40 @@ if (process.platform === 'darwin') {
   process.env.GRIP_SUPERVISED = '1'; assert.strictEqual(R.isSupervised(), true);
   delete process.env.GRIP_SUPERVISED; assert.strictEqual(R.isSupervised(), false, 'a plain parent is not a supervisor');
   if (prev !== undefined) process.env.GRIP_SUPERVISED = prev;
+}
+
+// file-by-file swap (what Windows uses so a RUNNING node.exe never blocks an update): the exe is renamed aside,
+// the new one takes its name, VERSION last; leftovers go on a later start
+{
+  process.env.GRIP_RUNTIME_FILE_SWAP = '1';
+  const v6 = fakeRelease('v6.0.0');
+  setPins(pinsFor('v6.0.0', v6, base));
+  served.official.set(v6.name, v6.tar);
+  const dir = join(home, 'runtime');
+  assert.strictEqual(await R.ensureRuntime({ home, skipSignature: true }), 'installed');
+  assert.strictEqual(readFileSync(join(dir, 'VERSION'), 'utf8').trim(), 'v6.0.0 test-x');
+  assert.strictEqual(spawnSync(R.runtimeNodePath(home), ['--version'], { encoding: 'utf8' }).stdout.trim(), 'v6.0.0', 'the new exe is in place');
+  assert.deepStrictEqual(readdirSync(dir).sort(), ['VERSION', 'node'], 'no aside or staged files left');
+  assert.deepStrictEqual(readdirSync(home).sort(), ['runtime'], 'no runtime.new / runtime.old / temp folders');
+  // a swap that stops half way (the exe went aside, the new one never arrived): the old exe comes back
+  const bin = R.runtimeNodePath(home);
+  renameSync(bin, `${bin}.old-1`);
+  assert.strictEqual(await R.ensureRuntime({ home, skipSignature: true }), 'current', 'recovered, nothing to download');
+  assert.ok(existsSync(bin) && !existsSync(`${bin}.old-1`), 'the aside exe was put back');
+  // leftovers of finished swaps are cleared on a later start
+  writeFileSync(`${bin}.old-2`, 'x');
+  await R.ensureRuntime({ home, skipSignature: true });
+  assert.ok(!existsSync(`${bin}.old-2`), 'old aside file removed');
+  // a swap that fails half way is undone: the working runtime is kept
+  const v7 = fakeRelease('v7.0.0');
+  setPins(pinsFor('v7.0.0', v7, base));
+  served.official.set(v7.name, v7.tar);
+  const staged = join(home, 'staged-test'); mkdirSync(staged);
+  writeFileSync(join(staged, 'node'), 'new');                   // no VERSION in the staged folder: the last rename fails
+  assert.throws(() => R.swapFiles(dir, staged));
+  assert.strictEqual(spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout.trim(), 'v6.0.0', 'old exe restored after a failed swap');
+  rmSync(staged, { recursive: true, force: true });
+  delete process.env.GRIP_RUNTIME_FILE_SWAP;
 }
 
 // unsupported platform: no pin, the system Node is used

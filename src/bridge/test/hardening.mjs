@@ -262,7 +262,7 @@ function ipcPath(dir, name) {
   const DIST = join(HERE, '..', 'dist', 'index.js');
   const work = mkdtempSync(join(tmpdir(), 'grip-daemon-'));
   const wsPort = await freePort(), httpPort = await freePort();
-  const env = { ...process.env, GRIP_HOME: join(work, 'home'), GRIP_WS_PORT: String(wsPort), GRIP_HTTP_PORT: String(httpPort), GRIP_IPC_PATH: ipcPath(work, 'ipc'), GRIP_LOG_PATH: join(work, 'log.txt'), GRIP_STATUS_PATH: join(work, 'status.json'), GRIP_LOG_MAX_BYTES: '6000', GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', HOME: work, USERPROFILE: work };
+  const env = { ...process.env, GRIP_HOME: join(work, 'home'), GRIP_WS_PORT: String(wsPort), GRIP_HTTP_PORT: String(httpPort), GRIP_IPC_PATH: ipcPath(work, 'ipc'), GRIP_LOG_PATH: join(work, 'log.txt'), GRIP_STATUS_PATH: join(work, 'status.json'), GRIP_LOG_MAX_BYTES: '6000', GRIP_PERSISTENT: '1', GRIP_NO_FRONT: '1', GRIP_NO_UPDATE_CHECK: '1', HOME: work, USERPROFILE: work };
   const d = spawn(process.execPath, [DIST, '--daemon'], { env, stdio: 'ignore' });
   try {
     await waitFor(() => existsSync(join(work, 'status.json')), 8000);

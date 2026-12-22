@@ -59,6 +59,8 @@ type ToolMethod =
   | 'boolean_operation'
   | 'create_node_from_svg'
   | 'notify'
+  | 'toast'
+  | 'toast_cancel'
   | 'list_fonts'
   | 'load_font'
   | 'set_reactions'
@@ -484,7 +486,7 @@ async function getCustomAnimationStyle(id: any): Promise<any> {
 // instances → components, advancing a cursor until every node is covered — so
 // the union across pages is COMPLETE (never a silently-capped partial). Keyed
 // by an opaque cursor id; pruned when finished or when too many pile up.
-interface LibScan { nodes: BaseNode[]; i: number; scope: string; styleSeen: Set<string>; startedAt: number; }
+interface LibScan { roots: BaseNode[]; page: number; node: number; nodes: BaseNode[]; i: number; scope: string; styleSeen: Set<string>; startedAt: number; }
 const _libScans = new Map<string, LibScan>();
 let _libScanSeq = 0;
 
@@ -1136,6 +1138,7 @@ async function findNodes(q: NodeQuery): Promise<SceneNode[]> {
   if (q.scope) root = await getNode(q.scope);
   else if (q.page) root = await getNode(q.page);
   else root = figma.currentPage;
+  refuseDocument(root);
   const types = q.types ? (Array.isArray(q.types) ? q.types : [q.types]) : undefined;
   let nodes: SceneNode[];
   if (types) {
@@ -1204,6 +1207,15 @@ function inspectScript(code: string): string | null {
     return (
       'figma.currentPage/root.findAll(...) walks EVERY node in one synchronous, unbounded pass — on a large file that blocks the main thread and wedges Figma. ' +
       "Use the injected `findNodes({types:[...], scope, name})` (backed by findAllWithCriteria — typed and far faster), or `await forEachNode({types:[...]}, fn)` to iterate in yielding chunks. Pass a `scope` nodeId to bound the search to a subtree."
+    );
+  }
+  // Whole-file walks in the spellings scripts use. Text matching: a nudge, not a boundary.
+  if (/\bloadAllPagesAsync\s*\(/.test(code) || /figma\.root\.(?:findAll|findAllWithCriteria|findOne)\s*\(/.test(code) ||
+      (/\bfigma\.root\.children\b/.test(code) && /\.(?:findAll|findOne)\s*\(/.test(code))) {
+    return (
+      'this script walks the whole file (loadAllPagesAsync, figma.root.find*, or findAll on every page), which can freeze a big file for minutes. ' +
+      'Search in pieces instead: the search_nodes tool with pageIds:[...] (list_pages shows them) or allPages:true (returns a cursor), or in a script ' +
+      "`findNodes({page:<pageId>, types:[...]})` for one page at a time."
     );
   }
   // The pairing secret (see PAIR_STORAGE_KEY) is not for scripts. A nudge like the others, not a
@@ -1453,31 +1465,28 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       }));
     }
     case 'get_components': {
-      const components: ComponentNode[] = [];
-      const sets: ComponentSetNode[] = [];
-      await figma.loadAllPagesAsync();
-      walk(figma.root, (n) => {
-        if (n.type === 'COMPONENT') components.push(n as ComponentNode);
-        if (n.type === 'COMPONENT_SET') sets.push(n as ComponentSetNode);
-      });
-      const wantDefs = params.includePropertyDefinitions !== false;
-      const summarize = (c: ComponentNode | ComponentSetNode) => {
-        const out: any = {
-          id: c.id,
-          name: c.name,
-          description: c.description,
-          key: c.key,
-          remote: c.remote,
-          documentationLinks: c.documentationLinks,
-        };
-        if (wantDefs) {
-          try { out.componentPropertyDefinitions = (c as any).componentPropertyDefinitions; } catch {}
-        }
-        return out;
+      const roots = await scanRootsFor(params);
+      const scoped = Boolean(params.scope || params.pages || params.pageIds || params.pageId);
+      const wantDefs = params.includePropertyDefinitions ?? scoped;
+      const max = typeof params.maxResults === 'number' && params.maxResults > 0 ? params.maxResults : 500;
+      const components: any[] = [];
+      const sets: any[] = [];
+      const add = (n: any) => {
+        if (n.type !== 'COMPONENT' && n.type !== 'COMPONENT_SET') return;
+        const out: any = { id: n.id, name: n.name, description: n.description, key: n.key, remote: n.remote, documentationLinks: n.documentationLinks };
+        if (wantDefs) { try { out.componentPropertyDefinitions = n.componentPropertyDefinitions; } catch {} }
+        (n.type === 'COMPONENT' ? components : sets).push(out);
       };
+      // A scope that is itself a component counts.
+      if (params.scope) add(roots[0]);
+      const r = await scanRoots(roots, (n) => { add(n); if (components.length + sets.length >= max) return 'stop'; }, {
+        types: ['COMPONENT', 'COMPONENT_SET'], limit: createScanLimit(), yieldNow: createYieldClock(), page: params.pageCursor, node: params.nodeCursor,
+      });
+      const currentOnly = !scoped && !params.allPages;
       return {
-        components: components.map(summarize),
-        sets: sets.map(summarize),
+        components, sets,
+        ...scanReport(roots as any, r),
+        ...(currentOnly ? { searched: { id: figma.currentPage.id, name: figma.currentPage.name }, note: 'Current page only. For more, pass pages:[names or ids] (otherPages lists some) or allPages:true, which returns in pieces.', otherPages: figma.root.children.filter((p) => p.id !== figma.currentPage.id).slice(0, 50).map((p) => p.name) } : {}),
       };
     }
     case 'search_nodes': {
@@ -1496,33 +1505,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const wantBoundVar = params.hasBoundVariable === true;
       const textContains = params.textContains ? String(params.textContains).toLowerCase() : null;
 
-      const scopes: BaseNode[] = [];
-      let nextPageCursor: number | undefined; // set by bounded allPages (maxPages) or budget trip
-      let nextNodeCursor: number | undefined; // set when budget trips mid-page
-      let partial = false;
-      let allPagesInfo: Record<string, unknown> | undefined;
-      if (params.scope) {
-        scopes.push(await getNode(params.scope));
-      } else if (Array.isArray(params.pageIds) && params.pageIds.length) {
-        // Search ONLY the named pages — load just these, not the whole file.
-        // Lets a caller batch a big multi-page file (e.g. 5-10 pages/call)
-        // instead of allPages' loadAllPagesAsync timing out on 97 pages.
-        for (const pid of params.pageIds) {
-          const n = await getNode(String(pid));
-          if (n.type !== 'PAGE') throw new Error(`Not a page: ${pid}`);
-          await (n as PageNode).loadAsync();
-          scopes.push(n);
-        }
-      } else if (params.pageId) {
-        const n = await getNode(params.pageId);
-        if (n.type !== 'PAGE') throw new Error(`Not a page: ${params.pageId}`);
-        await (n as PageNode).loadAsync();
-        scopes.push(n);
-      } else if (!params.allPages) {
-        await figma.currentPage.loadAsync();
-        scopes.push(figma.currentPage);
-      }
-
+      const roots = await scanRootsFor(params);
       const matches: SceneNode[] = [];
       const tryMatch = (n: BaseNode): boolean => {
         if (types && !types.includes(n.type)) return false;
@@ -1566,78 +1549,18 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         }
         return true;
       };
-      if (params.allPages) {
-        const kids = figma.root.children;                    // cheap page stubs, no content load
-        const mp = (typeof params.maxPages === 'number' && params.maxPages > 0) ? params.maxPages : Infinity;
-        // Default 10s (was 45s): a call that returns early with a cursor beats one that holds the
-        // agent and Figma's thread for most of a minute; the caller resumes with the cursor.
-        const budget = Math.min(55000, Math.max(1000, typeof params.timeBudgetMs === 'number' ? params.timeBudgetMs : 10000));
-        const t0 = Date.now();
-        const searchYield = createYieldClock();
-        const startPage = Math.max(0, params.pageCursor ?? 0);
-        let startNode = Math.max(0, params.nodeCursor ?? 0);
-        let processed = 0;
-        let pi = startPage;
-        const slowPages: { id: string; name: string; loadMs: number }[] = [];
-        for (; pi < kids.length && processed < mp; pi++, processed++, startNode = 0) {
-          const pg = kids[pi] as PageNode;
-          const tl = Date.now();
-          await pg.loadAsync();
-          const loadMs = Date.now() - tl;
-          if (loadMs >= 1500) slowPages.push({ id: pg.id, name: pg.name, loadMs });
-          await searchYield();
-          let candidates: SceneNode[] | null = null;
-          if (types && 'findAllWithCriteria' in pg) {
-            try { candidates = (pg as any).findAllWithCriteria({ types }) as SceneNode[]; } catch { candidates = null; }
-          }
-          if (candidates) {
-            let ni = startNode;
-            for (; ni < candidates.length; ni++) {
-              if ((ni & 511) === 0) {
-                if (Date.now() - t0 > budget) { partial = true; nextPageCursor = pi; nextNodeCursor = ni; break; }
-                await searchYield();
-              }
-              if (tryMatch(candidates[ni])) matches.push(candidates[ni]);
-            }
-            if (partial) break;
-          } else {
-            // untyped page = atomic (no cheap mid-page resume); root excluded via n !== pg
-            walk(pg, (n) => { if (n !== pg && tryMatch(n)) matches.push(n as SceneNode); });
-          }
-          // boundary budget check (covers untyped pages + between typed pages)
-          if (pi + 1 < kids.length && processed + 1 < mp && Date.now() - t0 > budget) { partial = true; nextPageCursor = pi + 1; nextNodeCursor = 0; break; }
-        }
-        if (!partial && processed >= mp && pi < kids.length) { nextPageCursor = pi; nextNodeCursor = 0; }  // stopped on maxPages, more remain
-        // Which pages were covered and which are left, so a partial answer is never mistaken for a full one.
-        const next = nextPageCursor ?? kids.length;
-        allPagesInfo = {
-          total: kids.length,
-          searchedThrough: Math.min(next, kids.length),   // pages [0, searchedThrough) are done (earlier calls included)
-          complete: next >= kids.length,
-          remaining: kids.slice(next, next + 25).map((k) => ({ id: k.id, name: k.name })),
-          remainingCount: Math.max(0, kids.length - next),
-          ...(slowPages.length ? { slowPages: slowPages.sort((a, b) => b.loadMs - a.loadMs).slice(0, 5) } : {}),
-        };
-      }
-      for (const root of scopes) {
-        // Fast path: when types are given, use the NATIVE typed index
-        // (findAllWithCriteria) as the candidate set instead of walking every
-        // node in JS — orders of magnitude faster on big pages. Remaining
-        // filters (name / text / fill) apply to that smaller set. Fall back to
-        // the full walk only when no types (name/text/fill across all types) or
-        // if the criteria call rejects a type value.
-        let candidates: SceneNode[] | null = null;
-        if (types && 'findAllWithCriteria' in root) {
-          try { candidates = (root as any).findAllWithCriteria({ types }) as SceneNode[]; }
-          catch { candidates = null; }
-        }
-        if (candidates) {
-          for (const n of candidates) { if (tryMatch(n)) matches.push(n); }
-        } else {
-          walk(root, (n) => { if (n !== root && tryMatch(n)) matches.push(n as SceneNode); });
-        }
-      }
-
+      const maxPages = params.allPages && typeof params.maxPages === 'number' && params.maxPages > 0 ? params.maxPages : 0;
+      const startPage = Math.max(0, params.pageCursor ?? 0);
+      // maxPages bounds how many pages this call may cover; the rest is reported like a budget stop.
+      const covered = maxPages ? roots.slice(0, startPage + maxPages) : roots;
+      // Never more than the default: a call that returns early with a cursor beats one that holds Figma's thread.
+      const budget = Math.min(SCAN_BUDGET_MS, Math.max(1000, typeof params.timeBudgetMs === 'number' ? params.timeBudgetMs : SCAN_BUDGET_MS));
+      let r = await scanRoots(covered, (n) => { if (tryMatch(n)) matches.push(n as SceneNode); }, {
+        types, limit: createScanLimit(budget), yieldNow: createYieldClock(), page: startPage, node: params.nodeCursor,
+      });
+      if (r.done && covered.length < roots.length) r = { ...r, done: false, page: covered.length };
+      const report: any = scanReport(roots as any, r);
+      if (params.allPages && r.done) report.pages = { total: roots.length, searchedThrough: roots.length, complete: true, remaining: [], remainingCount: 0 };
       const slice = matches.slice(offset, offset + max);
       const wantProps = Array.isArray(params.properties) && params.properties.length;
       const propsSet = wantProps ? new Set<string>(params.properties) : undefined;
@@ -1653,34 +1576,14 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return {
         total: matches.length,
         offset,
-        ...(partial ? { partial: true } : {}),
-        ...(nextPageCursor !== undefined ? { nextPageCursor } : {}),
-        ...(nextNodeCursor !== undefined && nextNodeCursor > 0 ? { nextNodeCursor } : {}),
-        ...(allPagesInfo ? {
-          pages: allPagesInfo,
-          ...(allPagesInfo.complete ? {} : { hint: `Not every page was searched (${allPagesInfo.remainingCount} left, listed in pages.remaining). Call again with the same filters and pageCursor=${nextPageCursor}${nextNodeCursor ? ` nodeCursor=${nextNodeCursor}` : ''} to continue; pageIds=[...] targets specific pages.` }),
-        } : {}),
+        ...report,
         results,
       };
     }
     case 'get_audit': {
       const cap = typeof params.maxNodes === 'number' && params.maxNodes > 0 ? params.maxNodes : 50000;
-      const roots: BaseNode[] = [];
-      if (params.scope) roots.push(await getNode(params.scope));
-      else if (params.pageId) {
-        const p = await getNode(params.pageId);
-        if (p.type !== 'PAGE') throw new Error(`Not a page: ${params.pageId}`);
-        await (p as PageNode).loadAsync();
-        roots.push(p);
-      } else if (params.allPages) {
-        for (const pg of figma.root.children) {
-          await (pg as PageNode).loadAsync();
-          roots.push(pg);
-        }
-      } else {
-        await figma.currentPage.loadAsync();
-        roots.push(figma.currentPage);
-      }
+      const roots = await scanRootsFor(params);
+      const auditLimit = createScanLimit(Math.min(55000, Math.max(1000, typeof params.timeBudgetMs === 'number' ? params.timeBudgetMs : SCAN_BUDGET_MS)));
       const s: any = {
         scanned: 0,
         truncated: false,
@@ -1703,8 +1606,22 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const auditYield = createYieldClock();
       const rootSet = new Set<BaseNode>(roots);
       const stack: BaseNode[] = [];
-      for (let i = roots.length - 1; i >= 0; i--) stack.push(roots[i]);
-      scan: while (stack.length) {
+      // Pages load one at a time, when the walk reaches them.
+      let rootIndex = 0;
+      scan: while (stack.length || rootIndex < roots.length) {
+        if (!stack.length) {
+          const next = roots[rootIndex] as any;
+          if (next.type === 'PAGE') await next.loadAsync();
+          stack.push(next);
+          rootIndex++;
+        }
+        if (s.scanned > 0 && (s.scanned & (SCAN_CHECK_EVERY - 1)) === 0 && auditLimit.over()) {
+          const left = roots.slice(Math.max(0, rootIndex - 1));
+          s.truncated = true;
+          s.unfinished = left.slice(0, 25).map((p: any) => ({ id: p.id, name: p.name }));
+          s.hint = 'Time budget reached: the counts are partial. Audit the unfinished pages one at a time (pageId), a frame (scope), or raise timeBudgetMs (max 55000).';
+          break;
+        }
         const n = stack.pop()!;
         if (!rootSet.has(n)) {
           if (s.scanned >= cap) { s.truncated = true; break scan; }
@@ -1892,34 +1809,40 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       // findNodes doesn't know `allPages` — walk pages ourselves (typed
       // findAllWithCriteria per page, same cheap-stub approach search_nodes
       // uses) rather than paying loadAllPagesAsync up front on a big file.
-      let nodes: SceneNode[];
-      if (params.allPages) {
-        nodes = [];
-        for (const pg of figma.root.children as PageNode[]) {
-          await pg.loadAsync();
-          nodes.push(...(pg.findAllWithCriteria({ types: ['TEXT'] }) as SceneNode[]));
+      let matched = 0, changed = 0, truncated = false;
+      const edit = async (nodes: SceneNode[]) => {
+        const room = Math.max(0, budget - matched);
+        matched += nodes.length;
+        if (matched > budget) truncated = true;
+        await forEachNode(nodes.slice(0, room), async (n) => {
+          const t = n as TextNode;
+          const next = useRegex
+            ? t.characters.replace(new RegExp(find, 'g'), repl)
+            : t.characters.split(find).join(repl);
+          if (next === t.characters) return;
+          const fonts = t.getRangeAllFontNames(0, t.characters.length);
+          await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
+          t.characters = next;
+          changed++;
+        }, { chunk });
+      };
+      if (params.allPages && !params.scope) {
+        // Page by page. It stops only BETWEEN pages, so a resumed call never edits a page twice.
+        const pages = figma.root.children;
+        const limit = createScanLimit();
+        let pi = Math.max(0, params.pageCursor ?? 0);
+        for (; pi < pages.length; pi++) {
+          await pages[pi].loadAsync();
+          await edit(pages[pi].findAllWithCriteria({ types: ['TEXT'] }) as SceneNode[]);
+          if (limit.over() && pi + 1 < pages.length) { pi++; break; }
         }
-      } else {
-        if (params.pageId && !params.scope) {
-          const p = await getNode(params.pageId);
-          if (p.type !== 'PAGE') throw new Error(`Not a page: ${params.pageId}`);
-        }
-        nodes = await findNodes({ types: ['TEXT'], scope: params.scope, page: params.pageId });
+        return { matched, changed, truncated, ...(pi < pages.length ? scanReport(pages as any, { done: false, page: pi, node: 0, scanned: matched }) : {}) };
       }
-      const matched = nodes.length;
-      const truncated = matched > budget;
-      let changed = 0;
-      await forEachNode(nodes, async (n) => {
-        const t = n as TextNode;
-        const next = useRegex
-          ? t.characters.replace(new RegExp(find, 'g'), repl)
-          : t.characters.split(find).join(repl);
-        if (next === t.characters) return;
-        const fonts = t.getRangeAllFontNames(0, t.characters.length);
-        await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
-        t.characters = next;
-        changed++;
-      }, { budget, chunk });
+      if (params.pageId && !params.scope) {
+        const p = await getNode(params.pageId);
+        if (p.type !== 'PAGE') throw new Error(`Not a page: ${params.pageId}`);
+      }
+      await edit(await findNodes({ types: ['TEXT'], scope: params.scope, page: params.pageId }));
       return { matched, changed, truncated };
     }
     case 'delete_node': {
@@ -2323,6 +2246,27 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (typeof params.timeout === 'number') opts.timeout = params.timeout;
       if (params.error) opts.error = true;
       figma.notify(message, opts);
+      return { success: true };
+    }
+    // A toast the bridge can follow: optional action button, and its end (timeout, closed by hand, button) comes back
+    // as a 'toast_end' event. The bridge shows one per file and replaces it by cancel + show (update-restart.ts).
+    case 'toast': {
+      const toastId = String(params.toastId ?? '');
+      if (!toastId) throw new Error('toast needs a toastId');
+      const prev = grip_toasts.get(toastId);
+      if (prev) { grip_toasts.delete(toastId); try { prev.cancel(); } catch { /* already gone */ } }
+      const opts: NotificationOptions = { timeout: params.persistent === true ? Infinity : typeof params.timeout === 'number' ? params.timeout : 8000 };
+      if (typeof params.button === 'string' && params.button) opts.button = { text: params.button, action: () => true };
+      opts.onDequeue = (reason: string) => {
+        if (!grip_toasts.delete(toastId)) return;   // cancelled by us: the bridge already forgot it
+        figma.ui.postMessage({ kind: 'event', event: 'toast_end', data: { toastId, reason } });
+      };
+      grip_toasts.set(toastId, figma.notify(String(params.message ?? ''), opts));
+      return { success: true };
+    }
+    case 'toast_cancel': {
+      const h = grip_toasts.get(String(params.toastId ?? ''));
+      if (h) { grip_toasts.delete(String(params.toastId)); try { h.cancel(); } catch { /* already gone */ } }
       return { success: true };
     }
     case 'list_fonts': {
@@ -2826,6 +2770,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const scope = params.scope
         ? await getNode(params.scope)
         : params.pageId ? await loadedPage(params.pageId) : figma.currentPage;
+      refuseDocument(scope);
       if (!('findAllWithCriteria' in scope)) throw new Error(`Scope ${scope.type} cannot search`);
       const criteria: any = {};
       if (Array.isArray(params.types) && params.types.length) criteria.types = params.types;
@@ -2838,6 +2783,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       }));
     }
     case 'get_style_consumers': {
+      requireWholeFile(params, 'get_style_consumers', 'search_nodes {hasStyle:true, scope:<page or frame>}');
       const s = await figma.getStyleByIdAsync(params.styleId);
       if (!s) throw new Error(`Style not found: ${params.styleId}`);
       const consumers = await (s as any).getStyleConsumersAsync();
@@ -3054,6 +3000,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return { success: true };
     }
     case 'get_instances': {
+      requireWholeFile(params, 'get_instances', 'search_nodes {type:"INSTANCE", scope:<page or frame>}');
       const c = await getNode(params.componentId);
       if (c.type !== 'COMPONENT' && c.type !== 'COMPONENT_SET') {
         throw new Error(`Not a COMPONENT or COMPONENT_SET: ${params.componentId}`);
@@ -3307,9 +3254,11 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
     case 'get_text_content': {
       const n = await getNode(params.nodeId);
       const out: Array<{ id: string; characters: string }> = [];
-      walk(n, (x) => {
-        if (x.type === 'TEXT') out.push({ id: x.id, characters: (x as TextNode).characters });
-      });
+      refuseDocument(n);
+      const take = (x: any) => { if (x.type === 'TEXT') out.push({ id: x.id, characters: x.characters }); };
+      take(n);
+      const r = await scanRoots([n], take, { limit: createScanLimit(), yieldNow: createYieldClock() });
+      if (!r.done) throw new Error(`scan_incomplete: get_text_content read ${r.scanned} layers of ${n.type} "${n.name}" and ran out of time. Read a smaller scope.`);
       return out;
     }
     case 'export_tree':
@@ -3771,12 +3720,10 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         scan = existing;
       } else {
         const scope = params.scope === 'document' ? 'document' : 'page';
-        let root: BaseNode;
-        if (scope === 'document') { await figma.loadAllPagesAsync(); root = figma.root; }
-        else root = figma.currentPage;
-        const nodes = (root as any).findAll(() => true) as BaseNode[];
+        const roots: BaseNode[] = scope === 'document' ? [...figma.root.children] : [figma.currentPage];
+        const nodes: BaseNode[] = [];
         scanId = `libscan-${++_libScanSeq}`;
-        scan = { nodes, i: 0, scope, styleSeen: new Set<string>(), startedAt: Date.now() };
+        scan = { roots, page: 0, node: 0, nodes, i: 0, scope, styleSeen: new Set<string>(), startedAt: Date.now() };
         _libScans.set(scanId, scan);
         // Prune: keep at most a few concurrent scans.
         if (_libScans.size > 4) { const oldest = _libScans.keys().next().value as string; if (oldest !== scanId) _libScans.delete(oldest); }
@@ -3791,6 +3738,14 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
           const cols = await (figma as any).teamLibrary.getAvailableLibraryVariableCollectionsAsync();
           for (const c of cols) (variableLibraries[c.libraryName] = variableLibraries[c.libraryName] || []).push(c.name);
         } catch (e) { /* teamLibrary unavailable */ }
+      }
+
+      // Collect layers for this window, a few seconds at a time, until every page is listed.
+      if (scan.page < scan.roots.length) {
+        const c = await scanRoots(scan.roots, (n) => { scan.nodes.push(n); }, {
+          limit: createScanLimit(SCAN_BUDGET_MS), yieldNow: createYieldClock(), page: scan.page, node: scan.node,
+        });
+        scan.page = c.page; scan.node = c.node;
       }
 
       // Process a batch window of the cached node list, bounded by resolve count
@@ -3817,7 +3772,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         }
         if (processed % 300 === 0) await breathe();
       }
-      const done = scan.i >= nodes.length;
+      const done = scan.i >= nodes.length && scan.page >= scan.roots.length;
       if (done) _libScans.delete(scanId);
 
       const out: any = {
@@ -3826,7 +3781,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         nextCursor: done ? null : scanId,   // loop until null → union is COMPLETE
         remoteComponents: Array.from(comps, ([key, name]) => ({ name, key })),  // key+name only — no source filename
         remoteStyles: styles,                                                    // key+name+type — no source filename
-        progress: { scanned: scan.i, total: nodes.length },
+        progress: { scanned: scan.i, total: nodes.length, pages: scan.roots.length, pagesListed: scan.page },
         limitations: [
           "Not done until nextCursor is null — keep calling with cursor:nextCursor and UNION remoteComponents/remoteStyles by key across pages (items may repeat across pages).",
           "Source library FILENAMES are available ONLY for variables (variableLibraries, returned on the first page). For components/styles the plugin API exposes only key + name — NOT the source library file. Use the Figma REST API GET /v1/files/:key for that attribution.",
@@ -4226,11 +4181,141 @@ function countNodes(p: PageNode): number {
   return 'children' in p ? p.children.length : 0;
 }
 
+// ---- grip:scan begin (self-contained: src/bridge/test/scan-limits.mjs evaluates this block from code.js) ----
+// No single call walks the whole file. Every scan that can grow with the file goes through here:
+// it yields, stops on a time budget, and says where to resume.
+const SCAN_BUDGET_MS = 8000;   // under every bridge budget, so a scan never ends as a timeout
+const SCAN_CHECK_EVERY = 256;
+const SCAN_PAGE_RELEASE_MS = 100;   // a page that held the thread this long is followed by a real release
+
+interface ScanLimit { deadline: number; over(): boolean }
+function createScanLimit(budgetMs: number = SCAN_BUDGET_MS, now: () => number = Date.now): ScanLimit {
+  const deadline = now() + budgetMs;
+  return { deadline, over: () => now() > deadline };
+}
+
+interface ScanResult { done: boolean; page: number; node: number; scanned: number; stopped?: 'time' | 'visitor' }
+interface ScanOpts {
+  types?: string[] | null;
+  limit: ScanLimit;
+  yieldNow: () => Promise<void>;
+  page?: number;   // resume: index into roots
+  node?: number;   // resume: nodes of that root already visited
+}
+
+// Visit every node under each root (the root itself excluded), one root (page) at a time. With
+// `types` the native typed index is used; it is one uninterruptible call per root, so the budget
+// acts between roots and while visiting. Otherwise an iterative walk. `visit` returns 'stop' to
+// end early (the cursor then points after that node). Every call makes progress.
+async function scanRoots(roots: BaseNode[], visit: (n: any) => unknown, opts: ScanOpts): Promise<ScanResult> {
+  let pi = Math.max(0, opts.page ?? 0);
+  let skip = Math.max(0, opts.node ?? 0);
+  let scanned = 0;
+  let heldSince = Date.now();
+  for (; pi < roots.length; pi++, skip = 0) {
+    const root = roots[pi] as any;
+    // Give the thread back between pages. Quick pages are batched: a backgrounded plugin's
+    // timers are slowed to about a second each, which would cost more than the pages do.
+    if (Date.now() - heldSince >= SCAN_PAGE_RELEASE_MS) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      heldSince = Date.now();
+    }
+    if (root.type === 'PAGE' && root.loadAsync) await root.loadAsync();
+    await opts.yieldNow();
+    let list: any[] | null = null;
+    if (opts.types && opts.types.length && typeof root.findAllWithCriteria === 'function') {
+      try { list = root.findAllWithCriteria({ types: opts.types }); } catch { list = null; }
+    }
+    let index = 0;
+    const stack: any[] = [];
+    if (!list) { const kids = root.children || []; for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]); }
+    for (;;) {
+      let n: any;
+      if (list) { if (index >= list.length) break; n = list[index]; }
+      else {
+        if (!stack.length) break;
+        n = stack.pop();
+        const kids = n.children;
+        if (kids) for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+      }
+      if (index < skip) { index++; continue; }
+      if (scanned > 0 && (scanned & (SCAN_CHECK_EVERY - 1)) === 0) {
+        if (opts.limit.over()) return { done: false, page: pi, node: index, scanned, stopped: 'time' };
+        await opts.yieldNow();
+      }
+      index++;
+      scanned++;
+      if (visit(n) === 'stop') return { done: false, page: pi, node: index, scanned, stopped: 'visitor' };
+    }
+    if (pi + 1 < roots.length && opts.limit.over()) return { done: false, page: pi + 1, node: 0, scanned, stopped: 'time' };
+  }
+  return { done: true, page: roots.length, node: 0, scanned };
+}
+
+// The document as a scope is a whole-file scan by another name.
+function refuseDocument(n: { type: string }): void {
+  if (n.type === 'DOCUMENT') {
+    throw new Error('whole_file_scan_refused: the document id is not a scope. Name a page or a frame (list_pages shows the pages), or search several pages in pieces with search_nodes {pageIds:[...]} or allPages:true.');
+  }
+}
+
+// What a partial scan tells the agent: what was covered, what is left and how to continue.
+function scanReport(roots: Array<{ id: string; name: string; type: string }>, r: ScanResult): Record<string, unknown> {
+  if (r.done) return {};
+  const left = roots.slice(r.page);
+  const cursor = `pageCursor=${r.page}${r.node ? ` nodeCursor=${r.node}` : ''}`;
+  return {
+    partial: true,
+    nextPageCursor: r.page,
+    ...(r.node ? { nextNodeCursor: r.node } : {}),
+    pages: { total: roots.length, searchedThrough: r.page, complete: false, remaining: left.slice(0, 25).map((p) => ({ id: p.id, name: p.name })), remainingCount: left.length },
+    hint: `Not everything was searched (${left.length} left, listed in pages.remaining). Call again with the same arguments and ${cursor} to continue, or name a narrower scope.`,
+  };
+}
+// ---- grip:scan end ----
+
 function walk(root: BaseNode, fn: (n: BaseNode) => void) {
   fn(root);
   if (hasChildren(root)) {
     for (const c of root.children) walk(c, fn);
   }
+}
+
+// Figma calls that search the whole file in one native step: they cannot be paced or interrupted.
+function requireWholeFile(params: any, tool: string, instead: string): void {
+  if (params.wholeFile === true) return;
+  throw new Error(`whole_file_scan_refused: ${tool} searches the whole file in one Figma call that cannot be interrupted and can freeze a big file for minutes. Prefer ${instead}. If you really need every page, pass wholeFile:true.`);
+}
+
+// Pages named by the caller, by id or by name (exact, else ignoring case). Two pages can share a name: both count.
+function pagesNamed(wanted: string[]): PageNode[] {
+  const all = figma.root.children;
+  const out: PageNode[] = [];
+  for (const w of wanted) {
+    let hit = all.filter((p) => p.id === w || p.name === w);
+    if (!hit.length) hit = all.filter((p) => p.name.trim().toLowerCase() === w.trim().toLowerCase());
+    if (!hit.length) throw new Error(`Page not found: "${w}". Pages are: ${all.slice(0, 40).map((p) => `"${p.name}"`).join(', ')}${all.length > 40 ? `, and ${all.length - 40} more (list_pages)` : ''}`);
+    for (const p of hit) if (out.indexOf(p) < 0) out.push(p);
+  }
+  return out;
+}
+
+// The roots a scan covers: scope (subtree) > pages (names or ids) > pageIds > pageId > allPages > current page.
+async function scanRootsFor(params: any): Promise<BaseNode[]> {
+  if (params.scope) { const n = await getNode(params.scope); refuseDocument(n); return [n]; }
+  if (Array.isArray(params.pages) && params.pages.length) return pagesNamed(params.pages.map(String));
+  const ids: string[] = Array.isArray(params.pageIds) && params.pageIds.length ? params.pageIds.map(String) : params.pageId ? [String(params.pageId)] : [];
+  if (ids.length) {
+    const out: BaseNode[] = [];
+    for (const id of ids) {
+      const n = await getNode(id);
+      if (n.type !== 'PAGE') throw new Error(`Not a page: ${id}`);
+      out.push(n);
+    }
+    return out;
+  }
+  if (params.allPages) return [...figma.root.children];
+  return [figma.currentPage];
 }
 
 // One part of a variable value (a color, an opacity, or the whole value):
@@ -5200,7 +5285,7 @@ async function upsertStyle(params: any): Promise<{ id: string; name: string }> {
 // logs a warning on mismatch so stale-cached plugin code (a known Figma
 // Desktop caching behavior) surfaces immediately instead of returning
 // "unknown method" or stalling on missing handlers.
-const PLUGIN_VERSION = '0.16.1';
+const PLUGIN_VERSION = '0.17.0';
 
 // The oldest bridge this plugin works with. Sent in `hello` (ui.html forwards the
 // full hello). Informational for now: a bridge that sees minBridge > its own
@@ -5535,14 +5620,19 @@ async function copyInventory(withComponents = false): Promise<any> {
   }));
   // Local components by name (only when asked: it loads every page).
   let components: any[] | undefined;
+  let componentsComplete = true;
   if (withComponents) {
-    await figma.loadAllPagesAsync();
-    components = (figma.root.findAllWithCriteria({ types: ['COMPONENT'] }) as ComponentNode[]).slice(0, 5000).map((c) => {
+    components = [];
+    const found = components;
+    const r = await scanRoots([...figma.root.children], (c: any) => {
+      if (c.type !== 'COMPONENT') return;
       const set = c.parent && c.parent.type === 'COMPONENT_SET' ? c.parent : null;
-      return { id: c.id, key: c.key, name: c.name, ...(set ? { setName: set.name } : {}) };
-    });
+      found.push({ id: c.id, key: c.key, name: c.name, ...(set ? { setName: set.name } : {}) });
+      if (found.length >= 5000) return 'stop';
+    }, { types: ['COMPONENT'], limit: createScanLimit(30000), yieldNow: createYieldClock() });
+    componentsComplete = r.done;
   }
-  return { styles, variables, collections, ...(components ? { components } : {}) };
+  return { styles, variables, collections, ...(components ? { components, componentsComplete } : {}) };
 }
 
 // Create the styles and variables the bridge could not match (create mode).
@@ -6116,7 +6206,8 @@ async function importTree(params: any): Promise<any> {
 // 'docChangeOrigins' = documentchange events carry origins {LOCAL, REMOTE}.
 // 'copyTree' = export_tree / import_tree / copy_check (copy_between_files).
 // 'docDelta' = 'docdelta' events: which layers changed (ids, change types, property names), 50 ms debounce.
-const PLUGIN_CAPABILITIES = ['nodeBudget', 'deepLink', 'fileUid', 'serialMutations', 'keepPage', 'docChangeOrigins', 'pairing', 'copyTree', 'docDelta'];
+const grip_toasts = new Map<string, NotificationHandler>();
+const PLUGIN_CAPABILITIES = ['nodeBudget', 'deepLink', 'fileUid', 'serialMutations', 'keepPage', 'docChangeOrigins', 'pairing', 'copyTree', 'docDelta', 'toasts'];
 
 // Per-file identity. figma.fileKey is null for local/unpublished files (and in
 // some editors), and the fallback figma.root.id is the constant "0:0" in EVERY
@@ -6218,7 +6309,7 @@ const READ_ONLY_METHODS = new Set<string>([
   'list_animation_styles', 'get_animations', 'spring_to_normalized', 'get_library_usage', 'list_library_variables',
   'list_custom_animation_styles',
   // exports + transient UI
-  'export_node', 'notify',
+  'export_node', 'notify', 'toast', 'toast_cancel',
   // subscribe just flips a flag; no document mutation
   'subscribe_selection', 'subscribe_document', 'subscribe_currentpage',
   // viewport / selection state (transient, not undoable)

@@ -14,7 +14,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const code = readFileSync(join(HERE, '..', '..', '..', 'figma-plugin', 'code.js'), 'utf8');
 const m = /\/\/ ---- grip:copy-tree begin[^\n]*\n([\s\S]*?)\/\/ ---- grip:copy-tree end ----/.exec(code);
 assert.ok(m, 'code.js carries the grip:copy-tree block');
-const BLOCK = m[1];
+// copy_check's component inventory uses the shared scanner.
+const scan = /\/\/ ---- grip:scan begin[^\n]*\n([\s\S]*?)\/\/ ---- grip:scan end ----/.exec(code);
+assert.ok(scan, 'code.js carries the grip:scan block');
+const yieldClock = /\/\/ ---- grip:yield-clock begin[^\n]*\n([\s\S]*?)\/\/ ---- grip:yield-clock end ----/.exec(code);
+const BLOCK = yieldClock[1] + scan[1] + m[1];
 
 const COMMON = ['visible', 'locked', 'opacity', 'blendMode', 'isMask', 'effects', 'exportSettings', 'constraints', 'transform3d', 'transformOrigin'];
 const GEO = ['fills', 'strokes', 'strokeWeight', 'strokeAlign', 'cornerRadius'];

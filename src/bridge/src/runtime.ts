@@ -20,7 +20,7 @@
 // Linux has no pin (Figma has no Linux desktop app): the system Node is used there.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { get as httpsGet } from 'node:https';
 import { get as httpGet, type IncomingMessage } from 'node:http';
 import { basename, join } from 'node:path';
@@ -154,9 +154,56 @@ export interface EnsureOptions {
   skipSignature?: boolean;
 }
 
+// Windows will not overwrite, delete or move the folder of a RUNNING exe, but it does let that exe be RENAMED.
+// So there the new Node goes in file by file: the running node.exe is renamed aside (`node.exe.old-<time>`), the
+// new one takes its name, VERSION is written last, and the aside files are deleted on a later start, once nothing
+// runs from them. That is what lets a long-lived process (the front) keep running on the shared runtime without
+// blocking Node updates. Tests force this path anywhere with GRIP_RUNTIME_FILE_SWAP=1.
+export function useFileSwap(): boolean {
+  return process.platform === 'win32' || (IS_TEST && process.env.GRIP_RUNTIME_FILE_SWAP === '1');
+}
+const ASIDE = '.old-';
+function asides(dir: string): string[] {
+  try { return readdirSync(dir).filter((f) => f.includes(ASIDE)).map((f) => join(dir, f)); } catch { return []; }
+}
+// Best effort: one still in use (a running process) stays until the next start.
+function removeAsides(dir: string): void {
+  for (const f of asides(dir)) { try { rmSync(f, { force: true }); } catch { /* still running */ } }
+}
+// Swap the staged runtime into `dir` file by file. Throws (after undoing) when it cannot.
+export function swapFiles(dir: string, staged: string): void {
+  mkdirSync(dir, { recursive: true });
+  removeAsides(dir);
+  const moved: Array<[string, string]> = [];     // [aside, original]
+  const files = readdirSync(staged).filter((f) => f !== 'VERSION');
+  try {
+    for (const f of files) {
+      const target = join(dir, f);
+      if (existsSync(target)) { const aside = `${target}${ASIDE}${Date.now()}`; renameSync(target, aside); moved.push([aside, target]); }
+      renameSync(join(staged, f), target);
+    }
+    // VERSION goes last: a crash before it leaves a stale stamp, so the next start installs again
+    renameSync(join(staged, 'VERSION'), join(dir, 'VERSION'));
+  } catch (e) {
+    for (const [aside, target] of moved.reverse()) { try { rmSync(target, { force: true }); renameSync(aside, target); } catch { /* best effort */ } }
+    throw e;
+  }
+  removeAsides(dir);
+  try { rmSync(staged, { recursive: true, force: true }); } catch { /* empty folder */ }
+}
+
 // Finish or undo an interrupted swap. Returns true when `runtime` is whole afterwards.
 function recoverSwap(home: string): void {
   const dir = runtimeDir(home), old = `${dir}.old`;
+  // file-by-file swap: an exe that was renamed aside and never replaced goes back; the rest is cleared
+  try {
+    const bin = runtimeNodePath(home);
+    if (!existsSync(bin)) {
+      const last = asides(dir).sort().pop();
+      if (last && basename(last).startsWith(basename(bin) + ASIDE)) renameSync(last, bin);
+    }
+    removeAsides(dir);
+  } catch { /* next time */ }
   if (!existsSync(dir) && existsSync(old)) { try { renameSync(old, dir); } catch { /* next time */ } }
   else if (existsSync(old)) { try { rmSync(old, { recursive: true, force: true }); } catch { /* next time */ } }
 }
@@ -227,6 +274,13 @@ export async function ensureRuntime(o: EnsureOptions = {}): Promise<'current' | 
     writeFileSync(join(staged, 'VERSION'), `${p.node.version} ${key}\n`);
 
     // swap: runtime -> runtime.old, runtime.new -> runtime, drop runtime.old
+    if (useFileSwap()) {
+      try { swapFiles(dir, staged); } catch (e) {
+        throw new RuntimeError(`the runtime could not be replaced now (${(e as Error).message}); it is staged and will be tried again`, 'swap');
+      }
+      log(`Node.js ${p.node.version} installed in ${dir}`);
+      return 'installed';
+    }
     rmSync(old, { recursive: true, force: true });
     const had = existsSync(dir);
     try {
@@ -271,9 +325,11 @@ export function migrateLauncher(home = gripHome()): boolean {
     const re = /(?:GRIP_SUPERVISED=1 )?"([^"]+)" "([^"]+)" --daemon --persistent &/;
     const m = re.exec(text);
     if (!m || !text.startsWith('#!/bin/bash')) return false;
-    if (m[1] === rt && m[0].startsWith('GRIP_SUPERVISED=1 ')) return false;
+    // The pause before the loop restarts the daemon: 5 s in launchers written before 0.17.0, 1 s now.
+    const next = text.replace(re, () => `GRIP_SUPERVISED=1 "${rt}" "${m[2]}" --daemon --persistent &`).replace(/\n {2}sleep 5\n/, '\n  sleep 1\n');
+    if (next === text) return false;
     const tmp = `${launcher}.new-${process.pid}`;
-    writeFileSync(tmp, text.replace(re, () => `GRIP_SUPERVISED=1 "${rt}" "${m[2]}" --daemon --persistent &`), { mode: 0o755 });
+    writeFileSync(tmp, next, { mode: 0o755 });
     renameSync(tmp, launcher);
     return true;
   } catch { return false; }
@@ -297,6 +353,7 @@ export function finishStagedSwap(home = gripHome()): boolean {
     if (!existsSync(join(staged, 'VERSION'))) return false;
     const stamp = readFileSync(join(staged, 'VERSION'), 'utf8').trim();
     if (stamp !== `${pins()?.node.version} ${platformKey()}`) return false;
+    if (useFileSwap()) { swapFiles(dir, staged); return true; }
     const old = `${dir}.old`;
     rmSync(old, { recursive: true, force: true });
     if (existsSync(dir)) renameSync(dir, old);

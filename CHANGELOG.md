@@ -2,6 +2,27 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.17.0
+
+**No call scans the whole file in one go, and a slow call is no longer a lost one.** An agent searched every page of a big file, froze the plugin, and could not tell whether to retry.
+
+- Every growing search stops after 8 s and returns what it found with a cursor to continue. `search_nodes` `timeBudgetMs` is capped at 8 s (was 55 s); untyped searches now yield.
+- `get_components` covers the current page unless you pass `pages`, `scope`, `pageIds` or `allPages:true`. Property definitions come by default only when you name a scope or pages.
+- `get_components` and `search_nodes` accept `pages` by name, several at once. Figma is released between pages.
+- `get_instances` and `get_style_consumers` need `wholeFile:true`. The document id is refused as a scope.
+- `run_script` rejects `loadAllPagesAsync`, `figma.root.find*` and `findAll` over every page.
+- A timeout error says the call is probably still running and gives a `callId`. New tools `wait_idle` and `get_result` wait for it and fetch its result.
+- The `plugin_busy` message no longer tells you to reload a healthy tab.
+
+**Updating no longer drops your agents.**
+
+- Clicking update in Figma announces the update, waits until no agent call is running (timed-out calls that may still run count), installs and restarts. Closing the message cancels. "Update now" asks before cutting running calls. Once the update is installed, Figma says "Grip is back on x".
+- Agents connected over HTTP go through a small separate front process, so a restart is a slow call, not a lost session. The front now runs on Windows too. Node updates there swap the runtime file by file (the running node.exe is renamed aside), so a running front never blocks them. On Windows the front also starts the bridge again if it crashes (with growing pauses, never after a stop on purpose).
+- The macOS launcher waits 1 second, not 5, before restarting the daemon; older launchers are shortened on the next start.
+- The log line "said hello without pairing" is written once per origin per 5 minutes.
+
+This release changes the plugin and the bridge.
+
 ## 0.16.1
 
 **The daemon now moves onto the private Node after an update.** Updating from 0.15.x to 0.16.0 left the daemon on the system Node: the restart only happened for a supervised daemon (Login Item, systemd), and the runtime finished downloading after the new daemon had already started.

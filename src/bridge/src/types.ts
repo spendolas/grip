@@ -2,7 +2,7 @@
 // file / grip_health) and ws-server.ts (welcome frame + plugin-mismatch warning)
 // so they can never drift. Keep in lockstep with bridge/package.json + the
 // plugin's PLUGIN_VERSION on a release bump.
-export const BRIDGE_VERSION = '0.16.1';
+export const BRIDGE_VERSION = '0.17.0';
 
 // The OLDEST Figma plugin version this bridge supports. The published plugin is
 // updated through Figma, not by the bridge's self-updater, so an installed
@@ -153,7 +153,7 @@ export interface McpSession {
   id: string;
   // Resolved live pin: the plugin session id this agent is routed to now.
   // Cleared and re-resolved from `bind` when that session dies (Figma
-  // respawns plugin iframes every ~1–3min, new sessionId each time).
+  // replaces plugin iframes at times of its own choosing, new sessionId each time).
   activeFileId: string | null;
   // What file this agent WANTS — its durable binding, independent of how
   // many other files are open. Set by set_active_file (runtime) or a
@@ -173,6 +173,8 @@ export interface McpSession {
   // 'core' default. Set by later tasks (launch-time env / runtime tool);
   // this task only carries the field and defaults it on session creation.
   toolScopeSpec: string | null;
+  // Its shim keeps calls back while the daemon restarts, so it is not refused while we drain.
+  holdsOnRestart?: boolean;
   // True once this session has been shown the "update available" notice on a
   // tool result (it is appended to the FIRST successful result only, once).
   updateNoticeSent: boolean;
