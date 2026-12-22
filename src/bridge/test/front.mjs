@@ -16,7 +16,7 @@ const freePort = () => new Promise((res) => { const s = createServer().listen(0,
 const ws = await freePort(), http = await freePort();
 const home = mkdtempSync(join(tmpdir(), 'grip-front-'));
 const env = { ...process.env, HOME: home, GRIP_TEST: '1', GRIP_WS_PORT: String(ws), GRIP_HTTP_PORT: String(http), GRIP_HOME: join(home, 'g'),
-  GRIP_IPC_PATH: join(home, 's.sock'), GRIP_STATUS_PATH: join(home, 'status'), GRIP_LOG_PATH: join(home, 'log'),
+  GRIP_IPC_PATH: process.platform === 'win32' ? `\\\\.\\pipe\\grip-front-${process.pid}` : join(home, 's.sock'), GRIP_STATUS_PATH: join(home, 'status'), GRIP_LOG_PATH: join(home, 'log'),
   GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', GRIP_NO_RUNTIME: '1', GRIP_PAIRING: 'off', GRIP_FRONT_REVIVE: '0', GRIP_FRONT_WAIT_MS: '3000', GRIP_FRONT_GIVE_UP_MS: '8000' };
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const status = () => { try { return JSON.parse(readFileSync(env.GRIP_STATUS_PATH, 'utf8')); } catch { return null; } };
@@ -55,6 +55,8 @@ try {
   await waitFor('new daemon', () => status() && status().pid !== old);
   assert.equal(transport.sessionId, session, 'the client kept its session');
   console.log('ok   planned restart: calls made during it are answered, file and tools kept, same session');
+
+  await waitFor('the front and the plugin back on the new bridge', async () => (await call('list_files')).myBinding.state === 'live');
 
   // a crash: nothing is announced, state is lost, the session is not
   old = status().pid;

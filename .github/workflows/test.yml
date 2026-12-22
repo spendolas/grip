@@ -77,3 +77,5 @@ jobs:
       - run: npm run build
       - name: Install smoke on Windows
         run: node src/bridge/test/win-real.mjs
+      - name: Node update under a running bridge, then a crash (Windows)
+        run: node src/bridge/test/node-update-real.mjs

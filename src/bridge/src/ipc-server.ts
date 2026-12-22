@@ -65,6 +65,9 @@ export class IpcServer {
           socket.write(JSON.stringify({ grip: 'confirms' }) + '\n');
         } else if (msg.grip === 'holding') {
           holder.acked();
+        } else if (msg.grip === 'state?') {                  // the front is about to hand this session over
+          const { bind, toolScopeSpec, subscriptions } = live.session;
+          socket.write(JSON.stringify({ grip: 'state', state: { bind, tools: toolScopeSpec, subscriptions } }) + '\n');
         } else if (msg.grip === 'restore') {
           restoreSession(live.session, msg.state);
         } else if (msg.grip === 'bind' && typeof msg.target === 'string') {

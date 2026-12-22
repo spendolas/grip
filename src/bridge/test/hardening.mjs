@@ -243,7 +243,7 @@ function ipcPath(dir, name) {
     await waitFor(() => got.length >= 4 + 9);
     const before = errs.length;
     for (let r = 0; r < 144; r++) { for (const h of holders) if (!h.closedFlag) h.write(chunk); if (r % 12 === 0) await sleep(5); }
-    await sleep(400);
+    for (let i = 0; i < 100 && !holders.some((h) => h.closedFlag); i++) await sleep(50);   // 85MB takes a slow machine a while
     assert.ok(holders.some((h) => h.closedFlag), 'when the connections together hold more than the budget, one is closed');
     assert.ok(errs.slice(before).some((m) => /budget/.test(m)), 'the budget error names itself');
     for (const h of holders) h.destroy();

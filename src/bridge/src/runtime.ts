@@ -192,6 +192,18 @@ export function swapFiles(dir: string, staged: string): void {
   try { rmSync(staged, { recursive: true, force: true }); } catch { /* empty folder */ }
 }
 
+// Delete the replaced Node (94 MB) as soon as nothing runs on it. True while some of it is still in use.
+export function cleanOldRuntime(home = gripHome()): boolean {
+  const dir = runtimeDir(home), old = `${dir}.old`;
+  if (existsSync(runtimeNodePath(home))) { removeAsides(dir); try { rmSync(old, { recursive: true, force: true }); } catch { /* in use */ } }
+  return asides(dir).length > 0 || existsSync(old);
+}
+
+// Running on another Node than the pinned one that is installed now (it was replaced under us)?
+export function onReplacedNode(): boolean {
+  return !!pins() && runtimeState() === 'current' && process.version !== pins()!.node.version;
+}
+
 // Finish or undo an interrupted swap. Returns true when `runtime` is whole afterwards.
 function recoverSwap(home: string): void {
   const dir = runtimeDir(home), old = `${dir}.old`;

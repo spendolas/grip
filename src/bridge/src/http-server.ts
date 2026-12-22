@@ -1,8 +1,10 @@
-import { createServer, type Server as HttpNetServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type Server as HttpNetServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Server as NetServer } from 'node:net';
 import { randomUUID as uuid } from 'node:crypto';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createSession, destroySession, type LiveSession } from './mcp-server.js';
 import { clip, type PluginBridge } from './ws-server.js';
+import type { Carried } from './link.js';
 
 // Direct HTTP MCP transport for the daemon. Clients (Claude Code, desktop
 // agent apps, any MCP client) connect to http://127.0.0.1:<port>/mcp by URL — NO per-process shim,
@@ -29,8 +31,11 @@ export interface Endpoint {
   bound(): boolean;                                   // has a file binding worth keeping while idle
   connect(transport: StreamableHTTPServerTransport): Promise<void>;
   destroy(): void;
+  received?(): number;                                // how much the client has sent (the front only)
+  carry?(): Promise<{ launch: Launch; bound: boolean; link: Carried } | null>;   // for a newer front; null = busy
 }
-export interface Launch { tools?: string; file?: string }
+export interface Launch { tools?: string; file?: string; resume?: Carried; bound?: boolean }
+export interface CarriedSession { id: string; lastActivity: number; launch: Launch }
 export type EndpointFactory = (launch: Launch) => Endpoint;
 
 function localSessions(bridge: PluginBridge): EndpointFactory {
@@ -92,17 +97,101 @@ export class HttpServer {
   private sweepTimer?: NodeJS.Timeout;
   private refusedAt = 0;
 
+  // Set while and after our sessions move to another process: requests that still reach us are passed on to it.
+  // Resolves false if the move failed and we carry on ourselves.
+  private moved: Promise<boolean> | null = null;
+  private passing = 0;
+  private answering = 0;        // requests being read or answered (event streams aside)
+
   private endpoint: EndpointFactory;
 
   constructor(private port: number, source: PluginBridge | EndpointFactory) {
     this.endpoint = typeof source === 'function' ? source : localSessions(source);
     this.server = createServer((req, res) => this.onRequest(req, res));
+    // Node answers a request it cannot parse with a bare 400 and says nothing; keep that, but leave a trace.
+    this.server.on('clientError', (err: Error & { code?: string }, socket) => {
+      process.stderr.write(`[grip] http client error: ${err.code ?? err.message}\n`);
+      if (socket.writable && err.code !== 'ECONNRESET') socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy();
+    });
     this.server.on('error', (err: Error & { code?: string }) => {
       process.stderr.write(`[grip] http server error: ${err.code ?? err.message}\n`);
     });
   }
 
   private onRequest(req: IncomingMessage, res: ServerResponse) {
+    if (this.moved) void this.moved.then((gone) => (gone ? this.passOn(req, res) : this.serve(req, res)));
+    else this.serve(req, res);
+  }
+
+  private passOn(req: IncomingMessage, res: ServerResponse) {
+    if (req.method === 'POST') { this.passing++; res.once('close', () => { this.passing--; }); }
+    // A connection of its own: the shared pool would offer the next request one that the new process is closing.
+    const up = httpRequest({ agent: false, host: '127.0.0.1', port: this.port, method: req.method, path: req.url, headers: { ...req.headers, connection: 'close' } }, (r) => {
+      res.writeHead(r.statusCode ?? 502, { ...r.headers, connection: 'close' });
+      r.pipe(res);
+    });
+    up.on('error', (e: Error & { code?: string }) => { process.stderr.write(`[grip] front: could not pass a request on: ${e.code ?? e.message}\n`); if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
+    req.pipe(up);
+  }
+
+  // Everything a newer process needs to serve our sessions, or null if any of them is busy right now.
+  async carry(): Promise<CarriedSession[] | null> {
+    if (this.pending.size || this.answering) return null;
+    const all = [...this.sessions];
+    const received = () => all.reduce((n, [, e]) => n + (e.live.received?.() ?? 0), 0);
+    const before = received();
+    const got = await Promise.all(all.map(async ([id, e]) => {
+      const c = await e.live.carry?.();
+      return c ? { id, lastActivity: e.lastActivity, launch: { ...c.launch, bound: c.bound, resume: c.link } } : null;
+    }));
+    // anything that arrived while we asked could have changed what we were told
+    if (this.pending.size || this.answering || this.sessions.size !== all.length || received() !== before || got.includes(null)) return null;
+    return got as CarriedSession[];
+  }
+
+  // The listening socket itself, for the process that takes over: it starts accepting before we stop, so there is
+  // no moment when the address refuses a connection.
+  get socket(): unknown { return (this.server as unknown as { _handle: unknown })._handle; }
+
+  // Hold requests until `taken` says whether the other process serves the address, then stop accepting. Open
+  // connections stay (net.Server's close, not http's, which would also cut the idle ones mid-request).
+  handOver(taken: Promise<boolean>): void {
+    this.moved = taken.then((ok) => {
+      if (ok) NetServer.prototype.close.call(this.server); else this.moved = null;
+      return ok;
+    });
+  }
+
+  // After a hand-over: end the event streams (clients reopen them at the new process), let passed-on calls finish,
+  // and let idle kept-alive connections run out by themselves (5 s, announced to the client) instead of cutting one
+  // just as a request goes out on it.
+  async finishHandOver(): Promise<void> {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    for (const [id] of this.sessions) this.cleanup(id, 'moved to the new front');
+    const open = () => new Promise<number>((r) => this.server.getConnections((e, n) => r(e ? 0 : n)));
+    for (const t = Date.now(); Date.now() - t < 10 * 60_000; await new Promise((r) => setTimeout(r, 100))) {
+      if ((await open()) === 0 || (this.passing === 0 && Date.now() - t > 7000)) break;       // all that is left is event streams
+    }
+  }
+
+  // Go on with a session another process started. The client keeps its session id and does not initialize again,
+  // which the SDK has no public way to express, so its two state fields are set directly (test/front-handover.mjs).
+  async adopt(s: CarriedSession): Promise<void> {
+    const live = this.endpoint(s.launch);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => s.id,
+      onsessionclosed: (id) => this.cleanup(id, 'client DELETE'),
+    });
+    transport.onclose = () => this.cleanup(s.id, 'transport close');
+    const inner = (transport as unknown as { _webStandardTransport?: { sessionId?: string; _initialized?: boolean } })._webStandardTransport;
+    if (!inner || inner._initialized !== false) throw new Error('this MCP SDK cannot resume a session');
+    inner.sessionId = s.id;
+    inner._initialized = true;
+    this.sessions.set(s.id, { transport, live, lastActivity: s.lastActivity });
+    await live.connect(transport);
+  }
+
+  private serve(req: IncomingMessage, res: ServerResponse) {
     if (!hostAllowed(req.headers.host) || !originAllowed(req.headers.origin)) {
       const now = Date.now();
       if (now - this.refusedAt >= 1000) {
@@ -122,6 +211,7 @@ export class HttpServer {
       }
       return;
     }
+    if (req.method !== 'GET') { this.answering++; res.once('close', () => { this.answering--; }); }
     const handler =
       req.method === 'POST' ? this.handlePost(req, res)
       : req.method === 'GET' || req.method === 'DELETE' ? this.handleSession(req, res)
@@ -217,10 +307,11 @@ export class HttpServer {
   // Resolves true if listening, false if the port was taken (daemon keeps
   // running WS+IPC without HTTP rather than dying — the WS port is the real
   // single-instance lock). Rejects only on unexpected errors.
-  listen(): Promise<boolean> {
+  listen(socket?: unknown): Promise<boolean> {
     return new Promise((resolve, reject) => {
       const onErr = (err: Error & { code?: string }) => {
         this.server.removeListener('error', onErr);
+        this.server.removeListener('listening', onUp);
         if (err.code === 'EADDRINUSE') {
           process.stderr.write(`[grip] http port ${this.port} in use; skipping HTTP transport\n`);
           resolve(false);
@@ -228,12 +319,12 @@ export class HttpServer {
           reject(err);
         }
       };
-      this.server.once('error', onErr);
-      this.server.listen(this.port, '127.0.0.1', () => {
+      const onUp = () => {
         this.server.removeListener('error', onErr);
         process.stderr.write(`[grip] http server listening on 127.0.0.1:${this.port}/mcp\n`);
         // Reap sessions whose client vanished without a DELETE, so a leaked
         // LiveSession can't pin the daemon alive (activeSessionCount) forever.
+        if (this.sweepTimer) clearInterval(this.sweepTimer);
         this.sweepTimer = setInterval(() => {
           const now = Date.now();
           for (const [id, e] of this.sessions) {
@@ -247,7 +338,10 @@ export class HttpServer {
         }, SWEEP_MS);
         this.sweepTimer.unref();
         resolve(true);
-      });
+      };
+      this.server.once('error', onErr);
+      this.server.once('listening', onUp);
+      if (socket) this.server.listen(socket); else this.server.listen(this.port, '127.0.0.1');
     });
   }
 
