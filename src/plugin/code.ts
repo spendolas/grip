@@ -2259,7 +2259,8 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (typeof params.button === 'string' && params.button) opts.button = { text: params.button, action: () => true };
       opts.onDequeue = (reason: string) => {
         if (!grip_toasts.delete(toastId)) return;   // cancelled by us: the bridge already forgot it
-        figma.ui.postMessage({ kind: 'event', event: 'toast_end', data: { toastId, reason } });
+        // Closing the plugin dismisses its notifications too, and by then there is no UI to post to.
+        try { figma.ui.postMessage({ kind: 'event', event: 'toast_end', data: { toastId, reason } }); } catch { /* the window is gone */ }
       };
       grip_toasts.set(toastId, figma.notify(String(params.message ?? ''), opts));
       return { success: true };

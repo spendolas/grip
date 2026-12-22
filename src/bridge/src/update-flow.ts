@@ -118,7 +118,8 @@ export class UpdateFlow {
 
   // A window came, went or was replaced. Replacement = same file, new window: the toast moves with it.
   private onSessions = (): void => {
-    if (this.co.state === 'new' || this.co.state === 'done') { this.seenFiles = this.filesNow(); return; }
+    // 'done' still matters: a window that was closed while the wait ended is told the outcome when it comes back
+    if (this.co.state === 'new') { this.seenFiles = this.filesNow(); return; }
     const now = this.filesNow();
     const intents: Intent[] = [];
     const load = this.load();

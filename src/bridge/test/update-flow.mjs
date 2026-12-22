@@ -120,6 +120,22 @@ const last = (r) => r.shown[r.shown.length - 1];
   r.flow.dispose();
 }
 
+{ // the window is closed past the grace time: the wait is cancelled, and the window hears so when it comes back
+  const r = rig();
+  r.st.running = 1;
+  r.flow.start('0.17.0', 'w1');
+  r.st.files = new Map(); r.bridge.emit('session-change');
+  await r.adv(16_000);
+  assert.equal(r.flow.phase, 'done', 'cancelled after the grace time');
+  const n = r.shown.length;
+  r.st.files = new Map([['FILE-A', { sessionId: 'w2', toasts: true }]]); r.bridge.emit('session-change');
+  assert.ok(r.shown.length === n + 1 && /The Figma window was closed/.test(last(r).message) && last(r).sid === 'w2', 'the returning window is told');
+  r.st.files = new Map(); r.bridge.emit('session-change');
+  r.st.files = new Map([['FILE-A', { sessionId: 'w3', toasts: true }]]); r.bridge.emit('session-change');
+  assert.equal(r.shown.length, n + 1, 'told once');
+  r.flow.dispose();
+}
+
 { // resume: the daemon restarted with a pending marker on disk
   const r0 = rig();
   writeFileSync(r0.pendingPath, JSON.stringify({ version: '0.17.0', startedAt: r0.st.t - 5000 }));

@@ -570,6 +570,12 @@ const script = (tag, ms) => `figma.mark('${tag}:start'); await new Promise((r) =
   await P.send('toast', { toastId: 't3', message: 'A' });
   await P.send('toast', { toastId: 't3', message: 'B' });
   assert.ok(shown[2].cancelled, 'showing again under the same id replaces the old one');
+  // the plugin window closes: Figma dismisses the toast, and there is no UI left to post to (this threw before)
+  await P.send('toast', { toastId: 't4', message: 'C' });
+  const realPost = P.figma.ui.postMessage;
+  P.figma.ui.postMessage = () => { throw new Error('No UI to send a message to'); };
+  assert.doesNotThrow(() => shown.at(-1).opts.onDequeue('dismiss'), 'a closed window does not turn into a plugin error');
+  P.figma.ui.postMessage = realPost;
   assert.strictEqual(P.busy(), 0, 'toasts are not writes: no undo group, no busy count left over');
 }
 
