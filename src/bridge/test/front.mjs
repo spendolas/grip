@@ -17,7 +17,7 @@ const ws = await freePort(), http = await freePort();
 const home = mkdtempSync(join(tmpdir(), 'grip-front-'));
 const env = { ...process.env, HOME: home, GRIP_TEST: '1', GRIP_WS_PORT: String(ws), GRIP_HTTP_PORT: String(http), GRIP_HOME: join(home, 'g'),
   GRIP_IPC_PATH: join(home, 's.sock'), GRIP_STATUS_PATH: join(home, 'status'), GRIP_LOG_PATH: join(home, 'log'),
-  GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', GRIP_NO_RUNTIME: '1', GRIP_PAIRING: 'off', GRIP_FRONT_WAIT_MS: '3000', GRIP_FRONT_GIVE_UP_MS: '8000' };
+  GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', GRIP_NO_RUNTIME: '1', GRIP_PAIRING: 'off', GRIP_FRONT_REVIVE: '0', GRIP_FRONT_WAIT_MS: '3000', GRIP_FRONT_GIVE_UP_MS: '8000' };
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const status = () => { try { return JSON.parse(readFileSync(env.GRIP_STATUS_PATH, 'utf8')); } catch { return null; } };
 const waitFor = async (what, pred, ms = 10_000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await pred()) return; await sleep(50); } throw new Error('timed out: ' + what); };

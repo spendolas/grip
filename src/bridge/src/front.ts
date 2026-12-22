@@ -4,7 +4,8 @@
 // It is started by the persistent daemon, outlives that daemon's restarts, and exits when no bridge has been
 // reachable for a long while (uninstalled).
 import { connect } from 'node:net';
-import { writeFileSync, unlinkSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, writeFileSync, unlinkSync } from 'node:fs';
 import { HttpServer, type EndpointFactory } from './http-server.js';
 import { BridgeLink } from './link.js';
 
@@ -54,6 +55,28 @@ function reachable(path: string): Promise<boolean> {
   });
 }
 
+// Crash recovery. Nothing restarts a bridge that died on Windows (the Startup entry runs once at sign-in), so the
+// front does: when no bridge answers for a while it starts one, with growing pauses, a few times in a row (the :7777
+// bind keeps a second bridge from running; a bridge that stays up for a minute resets the count). Elsewhere the
+// supervisor does this, so it is off by default there (tests turn it on with GRIP_FRONT_REVIVE=1).
+// It never brings back a bridge somebody removed on purpose: a reinstall or rollback stops the front first
+// (stopRunningDaemon), and with the entry file gone (uninstall, remove-foreign) there is nothing to start.
+const REVIVE = () => {
+  const t = process.env.GRIP_TEST === '1' ? process.env.GRIP_FRONT_REVIVE : undefined;   // tests force it on or off
+  return t === '1' ? true : t === '0' ? false : process.platform === 'win32';
+};
+const REVIVE_AFTER_MS = () => Number(process.env.GRIP_FRONT_REVIVE_AFTER_MS ?? 10_000);   // doubles each attempt
+const REVIVE_MAX = () => Number(process.env.GRIP_FRONT_REVIVE_MAX ?? 5);
+const UP_RESET_MS = 60_000;
+
+export function startBridge(entry: string): void {
+  const child = spawn(process.execPath, [entry, '--daemon', '--persistent'], {
+    detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, GRIP_RESTART_WAIT: '1' },
+  });
+  child.on('error', () => {});
+  child.unref();
+}
+
 // `pidFile` lets the installer stop us, so a reinstall is not left on an old front.
 export async function runFront(port: number, ipcPath: string, pidFile: string): Promise<void> {
   const http = new HttpServer(port, frontSessions(ipcPath));
@@ -62,9 +85,23 @@ export async function runFront(port: number, ipcPath: string, pidFile: string): 
   process.on('exit', () => { try { unlinkSync(pidFile); } catch {} });
   process.on('SIGTERM', () => process.exit(0));
   let seen = Date.now();
+  let upSince = Date.now(), downSince: number | null = null, attempts = 0;
+  const entry = process.argv[1] ?? '';          // the front runs as `index.js --front`: the same file starts the bridge
   while (Date.now() - seen < GIVE_UP_MS()) {
-    await sleep(Math.min(5000, GIVE_UP_MS() / 2));
-    if (await reachable(ipcPath)) seen = Date.now();
+    await sleep(Math.min(REVIVE() ? 1000 : 5000, GIVE_UP_MS() / 2));
+    const now = Date.now();
+    if (await reachable(ipcPath)) {
+      if (downSince !== null) { downSince = null; upSince = now; }
+      if (now - upSince >= UP_RESET_MS) attempts = 0;
+      seen = now;
+      continue;
+    }
+    if (downSince === null) downSince = now;
+    if (REVIVE() && attempts < REVIVE_MAX() && now - downSince >= REVIVE_AFTER_MS() * 2 ** attempts && entry && existsSync(entry)) {
+      attempts++;
+      process.stderr.write(`[grip] front: no bridge for ${Math.round((now - downSince) / 1000)}s, starting one (attempt ${attempts})\n`);
+      startBridge(entry);
+    }
   }
   process.stderr.write('[grip] front: no bridge for a long while, exiting\n');
   http.close();

@@ -23,9 +23,8 @@ import { PairingStore } from './pairing.js';
 import { IDENTITY } from './identity.js';
 import { createForeignGuardFromFlavour, setForeignGuard, wireForeignToBridge } from './foreign-guard.js';
 import { ensureRuntime, finishStagedSwap, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
-import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge, setUpdateFlow, installForFlow, restartAfterInstall, gripHome, stopFront } from './update.js';
+import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge, setUpdateFlow, installForFlow, restartAfterInstall, gripHome } from './update.js';
 import { UpdateFlow } from './update-flow.js';
-import { frontNodePath } from './front-node.js';
 import { join } from 'node:path';
 
 // `--selftest`: the self-updater runs a freshly downloaded bridge once with this
@@ -230,13 +229,8 @@ function httpAnswers(): Promise<boolean> {
 
 // True once a front is serving the HTTP address: one that survived our restart, or one we start now.
 async function ensureFront(): Promise<boolean> {
-  // On Windows the front runs from its own copy of node.exe, so it never locks the runtime folder (front-node.ts).
-  const exe = await frontNodePath({
-    home: gripHome(), execPath: process.execPath, version: process.version, win: IS_WIN,
-    frontRunning: httpAnswers, stopFront, log: (l) => process.stderr.write(`[grip] ${l}\n`),
-  });
   if (await httpAnswers()) return true;
-  const child = spawn(exe, [fileURLToPath(import.meta.url), '--front'], {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--front'], {
     detached: true, stdio: 'ignore', windowsHide: true, env: process.env,
   });
   child.unref();
