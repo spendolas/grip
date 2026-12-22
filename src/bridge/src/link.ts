@@ -34,11 +34,16 @@ async function tryConnect(path: string): Promise<Socket | null> {
   return null;
 }
 
+// What another process needs to go on with this client in our place (the front hands its sessions to a newer copy
+// of itself, front.ts).
+export interface Carried { init: string | null; initialized: string | null; state: unknown }
+
 export interface LinkOptions {
   ipcPath: string;
   emit: (line: string) => void;                              // a line for the client
   launch?: { file?: string; tools?: string };                // binding and tool scope asked for at launch
   label: string;                                             // for the log
+  resume?: Carried;                                          // go on where another link stopped
 }
 
 export class BridgeLink {
@@ -56,13 +61,39 @@ export class BridgeLink {
   private inflight = new Map<string | number, Tracked>();
   private unconfirmed = new Map<string | number, NodeJS.Timeout>();
 
-  constructor(private readonly o: LinkOptions) {}
+  private lines = 0;                                         // everything the client ever sent
+  private onState: ((state: unknown) => void) | null = null;
+
+  constructor(private readonly o: LinkOptions) {
+    if (!o.resume) return;
+    this.initLine = o.resume.init;
+    this.initializedLine = o.resume.initialized;
+    this.restored = o.resume.state;
+    this.connectedBefore = true;                             // so the first connect replays the handshake
+  }
+
+  // Connected, and nothing is running or waiting.
+  get quiet(): boolean { return !!this.sock && !this.holding && !this.inflight.size && !this.held.length; }
+  get received(): number { return this.lines; }
+
+  // null: not a moment to move (busy, or the bridge is away).
+  async carry(): Promise<Carried | null> {
+    if (!this.quiet || !this.initLine || this.onState) return null;
+    const answer = await new Promise<{ state: unknown } | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), 1000);
+      this.onState = (state) => { clearTimeout(timer); resolve({ state }); };
+      this.sock!.write(JSON.stringify({ grip: 'state?' }) + '\n');
+    });
+    this.onState = null;
+    return answer && this.quiet ? { init: this.initLine, initialized: this.initializedLine, state: answer.state } : null;
+  }
 
   get restarting(): boolean { return this.holding; }
   get waiting(): number { return this.held.length; }
 
   // A line from the client.
   push(line: string): void {
+    this.lines++;
     const h = this.parse(line);
     if (!h.isRequest) { this.sock?.write(line + '\n'); return; }   // a reply to the daemon: only that daemon wants it
     if (this.holding || !this.sock) this.held.push(h);
@@ -162,7 +193,8 @@ export class BridgeLink {
           this.holdTimer = setTimeout(() => { process.stderr.write(`[grip] ${this.o.label}: the announced restart did not happen, sending held calls\n`); this.release(); }, MAX_HOLD_MS());
           this.sock?.write(JSON.stringify({ grip: 'holding' }) + '\n');
         } else if (msg.grip === 'state') {
-          this.restored = msg.state;
+          if (this.holding) this.restored = msg.state;       // a restart; otherwise only an answer to carry()
+          this.onState?.(msg.state);
         } else if (msg.grip === 'confirms') {
           this.confirms = true;
         } else if (msg.grip === 'got') {

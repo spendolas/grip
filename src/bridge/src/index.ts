@@ -22,7 +22,7 @@ import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
 import { PairingStore } from './pairing.js';
 import { IDENTITY } from './identity.js';
 import { createForeignGuardFromFlavour, setForeignGuard, wireForeignToBridge } from './foreign-guard.js';
-import { ensureRuntime, finishStagedSwap, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
+import { cleanOldRuntime, ensureRuntime, finishStagedSwap, onReplacedNode, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
 import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge, setUpdateFlow, installForFlow, restartAfterInstall, gripHome } from './update.js';
 import { UpdateFlow } from './update-flow.js';
 import { join } from 'node:path';
@@ -285,10 +285,18 @@ async function runDaemon(bridge: PluginBridge) {
   if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
     finishStagedSwap();   // a verified copy left staged by a swap that had to wait
     if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
+    // The replaced Node goes as soon as the last process on it ends (this daemon and the front move on by
+    // themselves; an agent's stdio shim keeps it until that agent closes).
+    let left = false;
+    setInterval(() => {
+      const still = cleanOldRuntime();
+      if (left && !still) process.stderr.write('[grip] runtime: the previous Node is deleted\n');
+      left = still;
+    }, 5000).unref();
     if (runtimeState() !== 'current') {
       ensureRuntime({ log: (l) => process.stderr.write(`[grip] runtime: ${l}\n`) }).then((r) => {
         if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
-        if (r === 'installed' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) void restartDaemon(ipc, http, bridge);
+        if (r === 'installed' && (onReplacedNode() || (process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()))) void restartDaemon(ipc, http, bridge);
       }).catch((e) => process.stderr.write(`[grip] runtime: not installed (${(e as Error).message}); staying on this Node\n`));
     }
   }
@@ -521,7 +529,7 @@ async function main() {
     process.exit(await runForeignCli(process.argv));
   }
   if (process.argv.includes('--front')) {
-    await runFront(HTTP_PORT, IPC_PATH, `${STATUS_PATH}.front`);
+    await runFront(HTTP_PORT, IPC_PATH, `${STATUS_PATH}.front`, process.argv.includes('--takeover'));
     process.exit(0);
   }
   if (IS_DAEMON) {

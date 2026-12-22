@@ -4,20 +4,21 @@
 // It is started by the persistent daemon, outlives that daemon's restarts, and exits when no bridge has been
 // reachable for a long while (uninstalled).
 import { connect } from 'node:net';
-import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync, unlinkSync } from 'node:fs';
-import { HttpServer, type EndpointFactory } from './http-server.js';
+import { spawn, type ChildProcess, type SendHandle } from 'node:child_process';
+import { existsSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { HttpServer, type CarriedSession, type EndpointFactory } from './http-server.js';
 import { BridgeLink } from './link.js';
+import { runtimeNodePath, trampolineTarget } from './runtime.js';
 
 const WAIT_MS = () => Number(process.env.GRIP_FRONT_WAIT_MS ?? 15_000);       // for a bridge, before erroring
 const GIVE_UP_MS = () => Number(process.env.GRIP_FRONT_GIVE_UP_MS ?? 5 * 60_000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function frontSessions(ipcPath: string): EndpointFactory {
-  return ({ tools, file }) => {
+  return ({ tools, file, resume, bound }) => {
     let toClient: (line: string) => void = () => {};
-    let chose = !!file;
-    const link = new BridgeLink({ ipcPath, label: 'front', launch: { tools, file }, emit: (l) => toClient(l) });
+    let chose = !!file || !!bound;
+    const link = new BridgeLink({ ipcPath, label: 'front', launch: { tools, file }, resume, emit: (l) => toClient(l) });
     return {
       // As in the daemon: a session that chose a file is kept much longer than one that did not.
       bound: () => chose,
@@ -40,6 +41,8 @@ export function frontSessions(ipcPath: string): EndpointFactory {
         })();
       },
       destroy: () => link.end(),
+      received: () => link.received,
+      carry: async () => { const l = await link.carry(); return l && { launch: { tools, file }, bound: chose, link: l }; },
     };
   };
 }
@@ -77,23 +80,92 @@ export function startBridge(entry: string): void {
   child.unref();
 }
 
+// Moving to a new version. An update replaces the bridge file or the bundled Node while we run on the old ones; on
+// Windows the old node.exe (94 MB) cannot even be deleted until we let go of it. So when either file on disk is no
+// longer the one we started from, start a fresh front from it, give it our sessions at a moment when no call is
+// running, and exit. Agents keep their session and notice nothing.
+const SWITCH_MS = () => Number(process.env.GRIP_FRONT_SWITCH_MS ?? 5000);      // the files must have settled this long
+const RETRY_FAILED_MS = 10 * 60_000;
+
+function onDisk(entry: string): string {
+  return [entry, process.execPath, runtimeNodePath()].map((f) => {
+    try { const s = statSync(f); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return '-'; }
+  }).join(' ');
+}
+
+const heard = (child: ChildProcess, word: string, ms: number) => new Promise<boolean>((resolve) => {
+  const done = (ok: boolean) => { clearTimeout(timer); child.off('message', on); child.off('exit', gone); child.off('error', gone); resolve(ok); };
+  const on = (m: unknown) => { if (m === word) done(true); };
+  const gone = () => done(false);
+  const timer = setTimeout(gone, ms);
+  child.on('message', on); child.once('exit', gone); child.once('error', gone);
+});
+
+// 'moved': the new front serves the address. 'busy': calls were running all the time, ask again. 'failed': still us.
+async function moveTo(entry: string, http: HttpServer): Promise<'moved' | 'busy' | 'failed'> {
+  // Already the right Node: without GRIP_TRAMPOLINED a home behind a symlink would look like another one, and the
+  // extra hand-over in index.ts would lose the channel between us.
+  const child = spawn(trampolineTarget() ?? process.execPath, [entry, '--front', '--takeover'], {
+    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true, env: { ...process.env, GRIP_TRAMPOLINED: '1' },
+  });
+  child.on('error', () => {});
+  if (!(await heard(child, 'ready', 15_000))) { child.kill('SIGKILL'); return 'failed'; }
+  let sessions: CarriedSession[] | null = null;
+  for (const t = Date.now(); !sessions && Date.now() - t < 30_000;) if (!(sessions = await http.carry())) await sleep(100);
+  if (!sessions || !child.connected) { child.kill('SIGKILL'); return sessions ? 'failed' : 'busy'; }
+  // No await between the snapshot above and here: nothing can slip in between.
+  const serving = heard(child, 'serving', 10_000).then((ok) => { if (!ok) child.kill('SIGKILL'); return ok; });
+  http.handOver(serving);
+  child.send({ v: 1, sessions }, http.socket as SendHandle);
+  if (!(await serving)) return 'failed';
+  process.stderr.write(`[grip] front: moved to pid ${child.pid} with ${sessions.length} session(s)\n`);
+  child.unref();
+  await http.finishHandOver();
+  return 'moved';
+}
+
+// The other side: say we are up, take the sessions, then the address. false = there is nothing to take.
+async function takeOver(http: HttpServer): Promise<boolean> {
+  const [msg, socket] = await new Promise<[{ v?: number; sessions?: CarriedSession[] } | null, unknown?]>((resolve) => {
+    process.once('message', (m, s) => resolve([m as { sessions?: CarriedSession[] }, s]));
+    process.once('disconnect', () => resolve([null]));
+    process.send?.('ready');
+  });
+  if (msg?.v !== 1 || !Array.isArray(msg.sessions) || !socket) return false;
+  for (const s of msg.sessions) await http.adopt(s);
+  if (!(await http.listen(socket))) return false;
+  process.send?.('serving');
+  process.disconnect?.();
+  return true;
+}
+
 // `pidFile` lets the installer stop us, so a reinstall is not left on an old front.
-export async function runFront(port: number, ipcPath: string, pidFile: string): Promise<void> {
+export async function runFront(port: number, ipcPath: string, pidFile: string, takeover = false): Promise<void> {
   const http = new HttpServer(port, frontSessions(ipcPath));
-  if (!(await http.listen())) return;                       // someone has the address: nothing to do
+  if (!(await (takeover ? takeOver(http) : http.listen()))) return;             // someone has the address: nothing to do
   try { writeFileSync(pidFile, String(process.pid), { mode: 0o600 }); } catch {}
-  process.on('exit', () => { try { unlinkSync(pidFile); } catch {} });
+  let moved = false;                                        // then the file names our successor
+  process.on('exit', () => { if (!moved) { try { unlinkSync(pidFile); } catch {} } });
   process.on('SIGTERM', () => process.exit(0));
   let seen = Date.now();
   let upSince = Date.now(), downSince: number | null = null, attempts = 0;
   const entry = process.argv[1] ?? '';          // the front runs as `index.js --front`: the same file starts the bridge
+  const mine = onDisk(entry);
+  let last = mine, lastChange = 0, notBefore = 0;
   while (Date.now() - seen < GIVE_UP_MS()) {
-    await sleep(Math.min(REVIVE() ? 1000 : 5000, GIVE_UP_MS() / 2));
+    await sleep(Math.min(REVIVE() ? 1000 : 5000, SWITCH_MS(), GIVE_UP_MS() / 2));
     const now = Date.now();
     if (await reachable(ipcPath)) {
       if (downSince !== null) { downSince = null; upSince = now; }
       if (now - upSince >= UP_RESET_MS) attempts = 0;
       seen = now;
+      const disk = onDisk(entry);
+      if (disk !== last) { last = disk; lastChange = now; notBefore = 0; }
+      if (disk !== mine && existsSync(entry) && now - lastChange >= SWITCH_MS() && now >= notBefore) {
+        const r = await moveTo(entry, http);
+        if (r === 'moved') { moved = true; return; }
+        if (r === 'failed') { notBefore = Date.now() + RETRY_FAILED_MS; process.stderr.write('[grip] front: could not move to the new version, staying on this one\n'); }
+      }
       continue;
     }
     if (downSince === null) downSince = now;
