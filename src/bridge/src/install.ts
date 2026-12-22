@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { detectInstallSource, gripHome, stopRunningDaemon, writeInstallRecord } from './update.js';
 import { INSTALL_WINDOW_MS, PairingStore, prepareInstall, waitForPairing } from './pairing.js';
 import { BRIDGE_VERSION, MIN_NODE_MAJOR } from './types.js';
+import { writeAppIcon } from './app-icon.js';
 import { ensureRuntime, runtimeNodePath, runtimeState } from './runtime.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
@@ -310,6 +311,7 @@ function daemonMac() {
 </dict>
 </plist>
 `);
+  try { writeAppIcon(app); } catch (e) { warn(`no icon for the background app: ${(e as Error).message}`); }
   const launcher = join(macos, 'grip-daemon');
   // Keep-alive: launchd can't be used (program lives on a noowners volume for
   // some setups), so this app supervises the daemon itself and respawns it.

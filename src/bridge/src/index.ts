@@ -22,6 +22,7 @@ import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
 import { PairingStore } from './pairing.js';
 import { IDENTITY } from './identity.js';
 import { createForeignGuardFromFlavour, setForeignGuard, wireForeignToBridge } from './foreign-guard.js';
+import { refreshAppIcon } from './app-icon.js';
 import { cleanOldRuntime, ensureRuntime, finishStagedSwap, onReplacedNode, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
 import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge, setUpdateFlow, installForFlow, restartAfterInstall, gripHome } from './update.js';
 import { UpdateFlow } from './update-flow.js';
@@ -282,6 +283,7 @@ async function runDaemon(bridge: PluginBridge) {
   if (flow.resume()) process.stderr.write('[grip] update: a pending update resumes its wait\n');
   // On a stale or missing private runtime (a fresh bridge that pins a newer Node, an install from before
   // the runtime existed) fetch it in the background; a supervised daemon then restarts onto it.
+  if (isManagedInstall() && refreshAppIcon(gripHome())) process.stderr.write('[grip] the background app has its current icon\n');
   if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
     finishStagedSwap();   // a verified copy left staged by a swap that had to wait
     if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');

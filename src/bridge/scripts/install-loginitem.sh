@@ -57,6 +57,14 @@ cat > "$BUILD/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# The app icon, when this flavour has one.
+ICON="$(dirname "$_FLAVOUR_JSON")/daemon.icns"
+if [[ -f "$ICON" ]]; then
+  mkdir -p "$BUILD/Contents/Resources"
+  cp "$ICON" "$BUILD/Contents/Resources/grip-daemon.icns"
+  plutil -replace CFBundleIconFile -string grip-daemon "$BUILD/Contents/Info.plist"
+fi
+
 # The bundle executable IS the daemon (exec → the .app process becomes node).
 cat > "$BUILD/Contents/MacOS/${F_SLUG}-daemon" <<LAUNCHER
 #!/bin/bash

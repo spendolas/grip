@@ -1,3 +1,4 @@
 # LF in every checkout, on every OS. Tests, shell scripts and the plugin templates are read byte
 # for byte; git on Windows converts to CRLF by default, which broke the Windows tests (0.16.0, 0.16.1).
 * text=auto eol=lf
+*.icns binary

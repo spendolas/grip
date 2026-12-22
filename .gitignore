@@ -25,3 +25,4 @@ src/bridge/src/flavour.gen.ts
 src/plugin/flavour.gen.ts
 src/bridge/src/runtime-pins.gen.ts
 /build/
+src/bridge/src/app-icon.gen.ts
