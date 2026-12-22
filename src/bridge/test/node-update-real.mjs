@@ -50,7 +50,7 @@ try {
   await waitFor('Beta', async () => (await call('set_active_file', { target: 'Beta' }).catch(() => ({}))).resolved === true, 10_000);
   const bridge0 = pid(), front0 = front(), errors = [];
   let calls = 0, slowest = 0, run = true;
-  const agent = (async () => { while (run) { const t = Date.now(); try { assert.equal((await call('list_files')).myBinding.target.key, 'BBBkey2'); calls++; } catch (e) { errors.push(`${e.message} ${e.cause?.code ?? ''}`); } slowest = Math.max(slowest, Date.now() - t); await sleep(600); } })();
+  const agent = (async () => { while (run) { const t = Date.now(); try { assert.equal((await call('list_files')).myBinding.target.key, 'BBBkey2'); calls++; } catch (e) { errors.push(`${new Date().toISOString()} after ${Date.now() - t} ms: ${e.code ?? ''} ${e.message} ${e.cause?.code ?? ''}`); } slowest = Math.max(slowest, Date.now() - t); await sleep(600); } })();
 
   await waitFor('the pinned Node to be swapped in', () => read(join(rt, 'VERSION')).startsWith(pinned), 120_000);
   const t0 = Date.now(), listing = () => readdirSync(rt).sort().join(' ');

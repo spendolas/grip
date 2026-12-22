@@ -17,7 +17,7 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 **Updating no longer drops your agents.**
 
 - Clicking update in Figma announces the update, waits until no agent call is running (timed-out calls that may still run count), installs and restarts. Closing the message cancels. "Update now" asks before cutting running calls. Once the update is installed, Figma says "Grip is back on x".
-- Agents connected over HTTP go through a small separate front process, so a restart is a slow call, not a lost session. The front now runs on Windows too. Node updates there swap the runtime file by file (the running node.exe is renamed aside), so a running front never blocks them. On Windows the front also starts the bridge again if it crashes (with growing pauses, never after a stop on purpose).
+- Agents connected over HTTP go through a small separate front process, so a restart is a slow call, not a lost session. The front now runs on Windows too. Node updates there swap the runtime file by file (the running node.exe is renamed aside), so a running front never blocks them. After an update the front moves itself to the new version without dropping an agent, and the old Node (94 MB on Windows) is deleted as soon as nothing runs on it, normally within seconds. On Windows the front also starts the bridge again if it crashes (with growing pauses, never after a stop on purpose).
 - The macOS launcher waits 1 second, not 5, before restarting the daemon; older launchers are shortened on the next start.
 - The log line "said hello without pairing" is written once per origin per 5 minutes.
 

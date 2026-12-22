@@ -108,6 +108,11 @@ export class HttpServer {
   constructor(private port: number, source: PluginBridge | EndpointFactory) {
     this.endpoint = typeof source === 'function' ? source : localSessions(source);
     this.server = createServer((req, res) => this.onRequest(req, res));
+    // Node answers a request it cannot parse with a bare 400 and says nothing; keep that, but leave a trace.
+    this.server.on('clientError', (err: Error & { code?: string }, socket) => {
+      process.stderr.write(`[grip] http client error: ${err.code ?? err.message}\n`);
+      if (socket.writable && err.code !== 'ECONNRESET') socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy();
+    });
     this.server.on('error', (err: Error & { code?: string }) => {
       process.stderr.write(`[grip] http server error: ${err.code ?? err.message}\n`);
     });
