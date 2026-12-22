@@ -75,6 +75,7 @@ export class BridgeLink {
   // Connected, and nothing is running or waiting.
   get quiet(): boolean { return !!this.sock && !this.holding && !this.inflight.size && !this.held.length; }
   get received(): number { return this.lines; }
+  connects = 0;                                              // how often a bridge was reached
 
   // null: not a moment to move (busy, or the bridge is away).
   async carry(): Promise<Carried | null> {
@@ -141,6 +142,7 @@ export class BridgeLink {
 
   private attach(sock: Socket): void {
     this.sock = sock;
+    this.connects++;
     this.confirms = false;
     process.stderr.write(`[grip] ${this.o.label} attached to leader at ${this.o.ipcPath}\n`);
     // Tells the daemon it may announce restarts to us. A daemon that does not know the frame ignores it.

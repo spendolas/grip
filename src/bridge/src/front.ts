@@ -32,9 +32,9 @@ export function frontSessions(ipcPath: string): EndpointFactory {
         void (async () => {
           let since = Date.now();
           for (;;) {
-            const started = Date.now();
+            const before = link.connects;
             if (!(await link.run())) return;
-            if (Date.now() - started > 2000) since = Date.now();       // it was up: the clock starts over
+            if (link.connects !== before) since = Date.now();          // it was up: the clock starts over
             if (Date.now() - since > WAIT_MS()) { link.failHeld(); since = Date.now(); }
             await sleep(200);
           }
