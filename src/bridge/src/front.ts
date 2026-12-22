@@ -73,9 +73,10 @@ const REVIVE_MAX = () => Number(process.env.GRIP_FRONT_REVIVE_MAX ?? 5);
 const UP_RESET_MS = 60_000;
 
 export function startBridge(entry: string): void {
-  const child = spawn(process.execPath, [entry, '--daemon', '--persistent'], {
-    detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, GRIP_RESTART_WAIT: '1' },
-  });
+  // Never GRIP_RESTART_WAIT (we may have inherited it): with a slow first attempt a second one would wait for the
+  // port, and take over when somebody stops the first on purpose. Without it, it exits when a bridge is there.
+  const { GRIP_RESTART_WAIT: _, ...env } = process.env;
+  const child = spawn(process.execPath, [entry, '--daemon', '--persistent'], { detached: true, stdio: 'ignore', windowsHide: true, env });
   child.on('error', () => {});
   child.unref();
 }
