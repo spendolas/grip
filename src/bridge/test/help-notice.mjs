@@ -231,7 +231,7 @@ const health = (c) => c.client.callTool({ name: 'grip_health', arguments: {} });
   let { b, toasts, plugins } = mkBridge(cur);
   let off = U.wireUpdateToBridge(b);
   assert.deepStrictEqual(toasts.map((t) => t[0]).sort(), ['a1', 'b1']);
-  assert.strictEqual(toasts[0][1], `✅ Grip is back on ${BRIDGE_VERSION}.`, 'short and plain, also when a plugin copy was refreshed');
+  assert.strictEqual(toasts[0][1], `✅ Grip updated to ${BRIDGE_VERSION}.`, 'short and plain, also when a plugin copy was refreshed');
   plugins[0] = win(BRIDGE_VERSION, 'A', { sessionId: 'a2', fileKey: 'ka' });   // Figma respawned the iframe
   b.emit('session-change');
   assert.strictEqual(toasts.length, 2, 'not again for the same file');
@@ -251,14 +251,14 @@ const health = (c) => c.client.callTool({ name: 'grip_health', arguments: {} });
   ({ b, toasts } = mkBridge([win('0.1.0', 'Old', { sessionId: 'o1', fileKey: 'ko' })]));
   off = U.wireUpdateToBridge(b);
   assert.strictEqual(toasts.length, 1);
-  assert.strictEqual(toasts[0][1], `✅ Grip is back on ${BRIDGE_VERSION}. Reopen the plugin to load its new version.`, 'one short message when both apply');
+  assert.strictEqual(toasts[0][1], `✅ Grip updated to ${BRIDGE_VERSION}. Reopen the plugin to load its new version.`, 'one short message when both apply');
   off();
   // checks off: the confirmation still shows (the user did update), the reopen nudge does not
   world([]); process.env.GRIP_NO_UPDATE_CHECK = '1';
   U.writeUpdateMarker({ version: BRIDGE_VERSION, from: '0.0.1', at: new Date().toISOString(), refreshed: 0 });
   ({ b, toasts } = mkBridge([win('0.1.0', 'Old', { sessionId: 'o1', fileKey: 'ko' })]));
   off = U.wireUpdateToBridge(b);
-  assert.deepStrictEqual(toasts.map((t) => t[1]), [`✅ Grip is back on ${BRIDGE_VERSION}.`]);
+  assert.deepStrictEqual(toasts.map((t) => t[1]), [`✅ Grip updated to ${BRIDGE_VERSION}.`]);
   off();
   delete process.env.GRIP_NO_UPDATE_CHECK;
 }

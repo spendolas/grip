@@ -72,7 +72,7 @@ export const TEXT = {
   updating: (v: string, dots: string) => `Grip is updating to ${v}${dots}`,
   waiting: (v: string, n: number, dots: string) => `Grip will update to ${v} when it is idle${n > 0 ? `. ${calls(n)} running` : ''}${dots}`,
   confirm: (n: number) => `Cut ${n} running ${n === 1 ? 'call' : 'calls'} and restart?`,
-  back: (v: string) => `${RESULT_EMOJI.ok} Grip is back on ${v}.`,
+  back: (v: string) => `${RESULT_EMOJI.ok} Grip updated to ${v}.`,
   cut: (v: string, n: number) => `${RESULT_EMOJI.warn} Grip updated to ${v}. The restart cut ${calls(n)}, so those agents may need to retry.`,
   closed: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. You closed the notification. Grip stays on ${cur}.`,
   noWindow: (cur: string) => `${RESULT_EMOJI.cancelled} Update cancelled. The Figma window was closed. Grip stays on ${cur}.`,
