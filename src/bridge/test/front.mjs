@@ -56,6 +56,8 @@ try {
   assert.equal(transport.sessionId, session, 'the client kept its session');
   console.log('ok   planned restart: calls made during it are answered, file and tools kept, same session');
 
+  assert.equal((await call('list_files')).myBinding.state, 'live');   // the front is attached to the new bridge
+
   // a crash: nothing is announced, state is lost, the session is not
   old = status().pid;
   process.kill(old, 'SIGKILL');

@@ -101,6 +101,7 @@ export class HttpServer {
   // Resolves false if the move failed and we carry on ourselves.
   private moved: Promise<boolean> | null = null;
   private passing = 0;
+  private answering = 0;        // requests being read or answered (event streams aside)
 
   private endpoint: EndpointFactory;
 
@@ -123,13 +124,13 @@ export class HttpServer {
       res.writeHead(r.statusCode ?? 502, { ...r.headers, connection: 'close' });
       r.pipe(res);
     });
-    up.on('error', () => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
+    up.on('error', (e: Error & { code?: string }) => { process.stderr.write(`[grip] front: could not pass a request on: ${e.code ?? e.message}\n`); if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
     req.pipe(up);
   }
 
   // Everything a newer process needs to serve our sessions, or null if any of them is busy right now.
   async carry(): Promise<CarriedSession[] | null> {
-    if (this.pending.size) return null;
+    if (this.pending.size || this.answering) return null;
     const all = [...this.sessions];
     const received = () => all.reduce((n, [, e]) => n + (e.live.received?.() ?? 0), 0);
     const before = received();
@@ -138,7 +139,7 @@ export class HttpServer {
       return c ? { id, lastActivity: e.lastActivity, launch: { ...c.launch, bound: c.bound, resume: c.link } } : null;
     }));
     // anything that arrived while we asked could have changed what we were told
-    if (this.pending.size || this.sessions.size !== all.length || received() !== before || got.includes(null)) return null;
+    if (this.pending.size || this.answering || this.sessions.size !== all.length || received() !== before || got.includes(null)) return null;
     return got as CarriedSession[];
   }
 
@@ -204,6 +205,7 @@ export class HttpServer {
       }
       return;
     }
+    if (req.method !== 'GET') { this.answering++; res.once('close', () => { this.answering--; }); }
     const handler =
       req.method === 'POST' ? this.handlePost(req, res)
       : req.method === 'GET' || req.method === 'DELETE' ? this.handleSession(req, res)
