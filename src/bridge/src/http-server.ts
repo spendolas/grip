@@ -23,9 +23,30 @@ const PENDING_GRACE_MS = Number(process.env.GRIP_HTTP_PENDING_MS ?? 60_000);   /
 const BOUND_IDLE_MS = Number(process.env.GRIP_HTTP_BOUND_IDLE_MS ?? 4 * 3600_000);
 const SWEEP_MS = Number(process.env.GRIP_HTTP_SWEEP_MS ?? 60_000);             // how often the reaper runs
 
+// What sits behind one HTTP session: a session in this process (the daemon), or a link to the bridge (the
+// front, front.ts).
+export interface Endpoint {
+  bound(): boolean;                                   // has a file binding worth keeping while idle
+  connect(transport: StreamableHTTPServerTransport): Promise<void>;
+  destroy(): void;
+}
+export interface Launch { tools?: string; file?: string }
+export type EndpointFactory = (launch: Launch) => Endpoint;
+
+function localSessions(bridge: PluginBridge): EndpointFactory {
+  return ({ tools, file }) => {
+    // createSession is transport-agnostic — identical to the IPC/stdio path.
+    const live: LiveSession = createSession(bridge);
+    if (tools) live.session.toolScopeSpec = tools;
+    // Launch-time file binding over HTTP (the GRIP_FILE equivalent), through the same bindFromLaunch path.
+    if (file) bridge.bindFromLaunch(file, live.session);
+    return { bound: () => !!live.session.bind, connect: (t) => live.server.connect(t), destroy: () => destroySession(live) };
+  };
+}
+
 interface HttpSession {
   transport: StreamableHTTPServerTransport;
-  live: LiveSession;
+  live: Endpoint;
   lastActivity: number;
 }
 
@@ -36,7 +57,7 @@ interface HttpSession {
 // We hold it here so onclose, the sweep, and shutdown can all reap it.
 interface PendingSession {
   transport: StreamableHTTPServerTransport;
-  live: LiveSession;
+  live: Endpoint;
   createdAt: number;
 }
 
@@ -71,7 +92,10 @@ export class HttpServer {
   private sweepTimer?: NodeJS.Timeout;
   private refusedAt = 0;
 
-  constructor(private port: number, private bridge: PluginBridge) {
+  private endpoint: EndpointFactory;
+
+  constructor(private port: number, source: PluginBridge | EndpointFactory) {
+    this.endpoint = typeof source === 'function' ? source : localSessions(source);
     this.server = createServer((req, res) => this.onRequest(req, res));
     this.server.on('error', (err: Error & { code?: string }) => {
       process.stderr.write(`[grip] http server error: ${err.code ?? err.message}\n`);
@@ -125,25 +149,12 @@ export class HttpServer {
       res.writeHead(503, { 'content-type': 'text/plain', 'retry-after': '10' }).end('too many sessions\n');
       return;
     }
-    // New session. createSession is transport-agnostic — identical to the
-    // IPC/stdio path. The transport clobbers Transport.onclose in
-    // server.connect(), so teardown is driven off onsessionclosed (DELETE)
-    // + a chained onclose + the idle sweep, mirroring ipc-server's pattern.
-    const live = createSession(this.bridge);
-    // Tool scoping over HTTP: no shim-over-HTTP exists to forward GRIP_TOOLS
-    // env per-agent, so a direct HTTP client picks its scope via a `?tools=`
-    // query param on the initialize request itself (e.g. "?tools=core,motion").
-    // Read only here — session creation — never on a reused mcp-session-id,
-    // so a later POST on an already-initialized session can't clobber it.
+    // New session. The transport clobbers Transport.onclose in connect(), so teardown is driven off
+    // onsessionclosed (DELETE) + a chained onclose + the idle sweep, mirroring ipc-server's pattern.
+    // Tool scoping and launch binding come from the query of the initialize request (?tools=, ?file=). Read only
+    // here, never on a reused mcp-session-id, so a later POST can't clobber them.
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
-    const tools = params.get('tools');
-    if (tools) live.session.toolScopeSpec = tools;
-    // Launch-time file binding over HTTP (the GRIP_FILE equivalent; there is
-    // no shim to forward env): `?file=<fileKey|name|url>` on the initialize
-    // request, applied through the same bindFromLaunch path. Session creation
-    // only, like ?tools=.
-    const file = params.get('file');
-    if (file) this.bridge.bindFromLaunch(file, live.session);
+    const live = this.endpoint({ tools: params.get('tools') ?? undefined, file: params.get('file') ?? undefined });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => uuid(),
       onsessioninitialized: (id) => {
@@ -164,7 +175,7 @@ export class HttpServer {
       else this.reapPending(pend, 'transport close before init');
     };
     try {
-      await live.server.connect(transport);
+      await live.connect(transport);
       return await transport.handleRequest(req, res);
     } catch (err) {
       // connect/handshake threw before onclose could wire up — reap now.
@@ -176,7 +187,7 @@ export class HttpServer {
   // Destroy a never-initialized session's LiveSession (idempotent).
   private reapPending(pend: PendingSession, reason: string) {
     if (!this.pending.delete(pend)) return;
-    try { destroySession(pend.live); } catch {}
+    try { pend.live.destroy(); } catch {}
     try { void pend.transport.close(); } catch {}
     process.stderr.write(`[grip] http pending session reaped (${reason})\n`);
   }
@@ -194,7 +205,7 @@ export class HttpServer {
     const entry = this.sessions.get(sessionId);
     if (!entry) return;
     this.sessions.delete(sessionId);
-    try { destroySession(entry.live); } catch {}
+    try { entry.live.destroy(); } catch {}
     try { void entry.transport.close(); } catch {}
     process.stderr.write(`[grip] http session ${sessionId.slice(0, 8)} gone (${reason}), ${this.sessions.size} left\n`);
   }
@@ -226,7 +237,7 @@ export class HttpServer {
         this.sweepTimer = setInterval(() => {
           const now = Date.now();
           for (const [id, e] of this.sessions) {
-            if (now - e.lastActivity > (e.live.session.bind ? BOUND_IDLE_MS : SESSION_IDLE_MS)) this.cleanup(id, e.live.session.bind ? 'idle (bound)' : 'idle');
+            if (now - e.lastActivity > (e.live.bound() ? BOUND_IDLE_MS : SESSION_IDLE_MS)) this.cleanup(id, e.live.bound() ? 'idle (bound)' : 'idle');
           }
           // Backstop for the leak: any session still un-initialized past the
           // grace never will be — reap it even if onclose never fired.

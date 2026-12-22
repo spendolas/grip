@@ -11,10 +11,11 @@ import { openSync, writeSync, closeSync, writeFileSync, unlinkSync, existsSync, 
 import { connect } from 'node:net';
 import { PluginBridge } from './ws-server.js';
 import { BRIDGE_VERSION } from './types.js';
-import { activeSessionCount } from './mcp-server.js';
+import { activeSessionCount, beginDraining, runningToolCalls } from './mcp-server.js';
 import { IpcServer } from './ipc-server.js';
 import { HttpServer } from './http-server.js';
-import { runProxy } from './proxy.js';
+import { runProxy, holdPending, failHeld } from './proxy.js';
+import { runFront } from './front.js';
 import { isUpdateCli, runUpdateCli } from './update-cli.js';
 import { isPairCli, runPairCli } from './pair-cli.js';
 import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
@@ -219,6 +220,26 @@ function startWatchdog(bridge: PluginBridge) {
   }, SAMPLE_MS).unref();
 }
 
+function httpAnswers(): Promise<boolean> {
+  return fetch(`http://127.0.0.1:${HTTP_PORT}/`, { signal: AbortSignal.timeout(1000) })
+    .then(async (r) => (await r.text()).startsWith('grip'), () => false);
+}
+
+// True once a front is serving the HTTP address: one that survived our restart, or one we start now.
+async function ensureFront(): Promise<boolean> {
+  if (await httpAnswers()) return true;
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--front'], {
+    detached: true, stdio: 'ignore', windowsHide: true, env: process.env,
+  });
+  child.unref();
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (await httpAnswers()) return true;
+  }
+  process.stderr.write('[grip] daemon: the front did not come up, serving HTTP myself\n');
+  return false;
+}
+
 async function runDaemon(bridge: PluginBridge) {
   startWatchdog(bridge);
   const ipc = new IpcServer(IPC_PATH, bridge);
@@ -230,8 +251,11 @@ async function runDaemon(bridge: PluginBridge) {
   // HTTP MCP transport — direct-connect clients (no shim, no IPC hop). Best
   // effort: if the port is taken we keep serving WS+IPC (the WS port is the real
   // single-instance lock). Same PluginBridge, so routing/binding is shared.
+  // The always-on install puts a separate front process at the HTTP address (front.ts), so agents keep their
+  // sessions across our restarts. If it cannot be started, we serve the address ourselves as before.
   const http = new HttpServer(HTTP_PORT, bridge);
-  await http.listen();
+  // Not on Windows: a running front would keep the bundled Node locked against its own updates.
+  if (!(PERSISTENT && !IS_WIN && !process.env.GRIP_NO_FRONT && await ensureFront())) await http.listen();
 
   // Self-update (user-triggered only; see update.ts). The daemon checks for a
   // newer release ~30s after start and every 24h; the result reaches agents
@@ -244,7 +268,7 @@ async function runDaemon(bridge: PluginBridge) {
   if (foreignGuard) { setForeignGuard(foreignGuard); wireForeignToBridge(bridge, foreignGuard); foreignGuard.start(); }
   // <<< phase 2B
   startUpdateChecks();
-  setRestartHook(() => restartDaemon(ipc, http, bridge), isManagedInstall());
+  setRestartHook(() => { void restartDaemon(ipc, http, bridge); }, isManagedInstall());
   // On a stale or missing private runtime (a fresh bridge that pins a newer Node, an install from before
   // the runtime existed) fetch it in the background; a supervised daemon then restarts onto it.
   if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
@@ -253,7 +277,7 @@ async function runDaemon(bridge: PluginBridge) {
     if (runtimeState() !== 'current') {
       ensureRuntime({ log: (l) => process.stderr.write(`[grip] runtime: ${l}\n`) }).then((r) => {
         if (migrateLauncher()) process.stderr.write('[grip] runtime: the login item now starts the bundled Node\n');
-        if (r === 'installed' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) restartDaemon(ipc, http, bridge);
+        if (r === 'installed' && process.env.GRIP_TRAMPOLINED !== '1' && trampolineTarget()) void restartDaemon(ipc, http, bridge);
       }).catch((e) => process.stderr.write(`[grip] runtime: not installed (${(e as Error).message}); staying on this Node\n`));
     }
   }
@@ -367,6 +391,8 @@ async function runDaemon(bridge: PluginBridge) {
     process.exit(0);
   };
   process.on('SIGINT', () => { void shutdown('SIGINT'); });
+  // Tests only: the restart an update does, on demand.
+  if (process.env.GRIP_TEST === '1' && !IS_WIN) process.on('SIGUSR2', () => { void restartDaemon(ipc, http, bridge); });
   process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
 }
 
@@ -379,8 +405,13 @@ async function runDaemon(bridge: PluginBridge) {
 //    replacement waits briefly for :7777 (GRIP_RESTART_WAIT) because the WS
 //    bind is the single-instance lock. Shims also reconnect on their own
 //    (proxy.ts -> ensureDaemon) and would spawn from this same path.
-function restartDaemon(ipc: IpcServer, http: HttpServer, bridge: PluginBridge) {
+async function restartDaemon(ipc: IpcServer, http: HttpServer, bridge: PluginBridge) {
   process.stderr.write('[grip] update installed; restarting daemon\n');
+  beginDraining();
+  await ipc.announceRestart();                      // shims that can, keep new calls back from here
+  for (let i = 0; i < 50 && runningToolCalls() > 0; i++) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 100));     // let the last answers leave
+  await ipc.sendState();
   try { ipc.close(); } catch {}
   try { http.close(); } catch {}
   try { bridge.close(); } catch {}
@@ -438,8 +469,12 @@ async function ensureDaemon(): Promise<boolean> {
 
 async function runShim() {
   while (true) {
+    // An announced restart: give the replacement a moment before starting a daemon of our own, which could
+    // otherwise take the port from a supervised one.
+    for (let i = 0; holdPending() && i < 50 && !(await probeDaemon()); i++) await new Promise((r) => setTimeout(r, 200));
     const up = await ensureDaemon();
     if (!up) {
+      failHeld();
       // Couldn't reach or start a daemon. Surface a typed startup error on
       // stdout so the MCP client fails loudly instead of hanging, then exit.
       process.stdout.write(JSON.stringify({
@@ -466,6 +501,10 @@ async function main() {
   }
   if (IS_FOREIGN_CLI) {   // phase 2B
     process.exit(await runForeignCli(process.argv));
+  }
+  if (process.argv.includes('--front')) {
+    await runFront(HTTP_PORT, IPC_PATH, `${STATUS_PATH}.front`);
+    process.exit(0);
   }
   if (IS_DAEMON) {
     if (IDENTITY.overridesIgnored.length) {
