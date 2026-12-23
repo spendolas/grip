@@ -31,6 +31,7 @@ try {
     assert.equal(readdirSync(join(work, 'x.iconset')).length, 10, 'macOS reads every size');
   } else assert.equal(writeAppIcon(app), true);
   assert.ok(readFileSync(icon).equals(source), 'the icon in the bundle is flavour/daemon.icns');
+  assert.ok(!source.includes('icp4') && !source.includes('icp5'), 'the 16 and 32 px images are ic04/ic05: macOS tools read a PNG in icp4/icp5 as noise');
   assert.equal(writeAppIcon(app), false, 'nothing to do the second time');
   writeFileSync(icon, 'an older icon');
   assert.equal(writeAppIcon(app), true, 'an older icon is replaced');
