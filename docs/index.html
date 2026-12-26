@@ -1,191 +1,287 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install Grip</title>
-<meta name="description" content="Install or update Grip, the Figma bridge for your AI agent, with one click from Claude.">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Grip: give your agent a grip on Figma</title>
+<meta name="description" content="Say what you want and your agent does it, right in the Figma file you have open. Free, for the Figma desktop app on Mac and Windows.">
+<meta name="theme-color" content="#FBFAFC">
+<link rel="canonical" href="https://spendolas.github.io/grip/">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIxMDAgMTAwIDgyNCA4MjQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3QgeD0iMTAwIiB5PSIxMDAiIHdpZHRoPSI4MjQiIGhlaWdodD0iODI0IiBmaWxsPSIjQTg1NUY3Ii8+PGcgc3Ryb2tlPSIjMTUxMzFBIiBzdHJva2Utd2lkdGg9IjIwIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik01NjAgNjAgTDY0MCAzMDAgQzc0MCAyNjIgODUwIDIzOCAxMDAwIDIyNiBMMTAwMCA2MCBaIiBmaWxsPSIjMTlFNTRDIi8+PHBhdGggZD0iTTYwIDYwIEM3MCAyNTAgMTEwIDM3MiAyMDYgNDIwIEw2NDAgMjUwIEM2NzYgMTkwIDY4NCAxMjAgNjc2IDYwIFoiIGZpbGw9IiMxOUU1NEMiLz48cGF0aCBkPSJNMjE0IDQyMCBDMjE4IDUyMCAyMzggNjIwIDI3MiA3MDAgQzMwMCA3NzIgMzU2IDgyNiA0MjQgODM4IEM0NzAgODQ0IDUwNiA4MzIgNTI0IDgwNiBDNTY2IDgxMiA2MDQgNzk0IDYxOCA3NjQgQzY2NCA3NjggNzEyIDc0MiA3MjggNzAwIEM3ODIgNjkwIDgxOCA2NDAgODEyIDU3OCBDODA2IDUxMCA3OTYgNDUyIDc2OCA0MDIgQzczNiAzNDQgNjc2IDMwNiA2MDQgMjgyIEM0ODAgMjIwIDMwMCAyODAgMjE0IDQyMCBaIiBmaWxsPSIjRkZDQzIyIi8+PHBhdGggZD0iTTUyNCA4MDYgQzQ4OCA4MDYgNDUyIDc5NCA0MjQgNzcwIE02MTggNzY0IEM1NzYgNzY4IDUzNiA3NTIgNTA4IDcyMiBNNzI4IDcwMCBDNjc2IDcxNiA2MjIgNjk0IDU5NCA2NDAgQzU4NCA2MzIgNTY2IDYzMCA1NDYgNjM0IiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTcyOCA3MDAgQzc0NiA2MzYgNzM0IDU2MCA2OTAgNTAwIE02OTAgNTAwIEM2NzIgNTIwIDY3NiA1NjAgNjk2IDU4OCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0xNTAgMzkyIEMxMzggMzIyIDE5MCAyNjIgMjg4IDIxOCBDNDAwIDE3MCA1MTIgMTYwIDU5MCAxODQgQzYzMiAyMDAgNjQ0IDI2MiA2MzIgMzE4IEM2MTYgMzMyIDU5NiAzMjIgNTgwIDMxMiBDNDcwIDI5MiAzMzAgMzMwIDIzNiA0NDAgQzIyMiA0NTYgMTk2IDQ1NiAxODQgNDQwIEMxNzAgNDI0IDE1OCA0MTAgMTUwIDM5MiBaIiBmaWxsPSIjMTlFNTRDIi8+PHBhdGggZD0iTTIxNCAyNjIgQzIyMiAzMTIgMjQ0IDM2MiAyNzQgMzk4IE0zMzAgMjAyIEMzMzQgMjQ0IDM1MCAyOTIgMzcyIDMzMiBNNDYyIDE3NiBDNDc2IDIxMiA0ODYgMjU4IDQ5MCAzMDIiIGZpbGw9Im5vbmUiIHN0eWxlPSJzdHJva2Utd2lkdGg6MTQiLz48L2c+PC9zdmc+">
+<meta property="og:type" content="website"><meta property="og:title" content="Give your agent a grip on Figma"><meta property="og:description" content="Say what you want and your agent does it, right in the Figma file you have open. Free, for the Figma desktop app on Mac and Windows."><meta property="og:url" content="https://spendolas.github.io/grip/"><meta property="og:image" content="https://spendolas.github.io/grip/preview.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<!-- Geist, Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font), SIL Open Font License 1.1, https://openfontlicense.org -->
 <style>
-  :root {
-    --bg: #f7f7f5; --card: #ffffff; --ink: #1a1a1a; --muted: #6b6b6b;
-    --line: #e5e5e2; --accent: #19c437; --accent-ink: #0a7d22;
-    --code-bg: #f0f0ee; --btn-bg: #1a1a1a; --btn-ink: #ffffff; --hover: #1f6bff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #191919; --card: #232323; --ink: #ededed; --muted: #a0a0a0;
-      --line: #353533; --accent: #19e54c; --accent-ink: #7ff59a;
-      --code-bg: #2c2c2c; --btn-bg: #ededed; --btn-ink: #191919; --hover: #2b7bff;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    text-align: center;
-    min-height: 100vh; display: flex; align-items: center; justify-content: center;
-  }
-  .wrap { width: 100%; max-width: 640px; padding: 40px 16px; }
-  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 16px; letter-spacing: -.02em; }
-  .lede { color: var(--muted); font-size: 17px; margin: 0 0 48px; }
-  .card { background: var(--card); border-radius: 44px; padding: 24px; margin: 32px 0; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 32px 0 16px; }
-  .prompt {
-    position: relative; background: var(--code-bg); border-radius: 20px; text-wrap: balance; word-break: normal; overflow-wrap: normal; padding: 24px 56px; margin: 0;
-    font: 14px/1.55 "SF Mono", ui-monospace, Menlo, Consolas, monospace; word-break: break-word;
-  }
-  .copy {
-    position: absolute; top: 10px; right: 10px; border: 0;
-    background: var(--card); color: var(--ink); border-radius: 10px;
-    width: 34px; height: 34px; padding: 0; cursor: pointer; display: grid; place-items: center;
-  }
-  .copy:hover { background: var(--hover); color: #fff; }
-  .copy:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-  h2.first { margin-top: 8px; }
-  .switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin: 0 0 24px; background: var(--code-bg); border-radius: 20px; }
-  .opt { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: 12px 8px; border-radius: 16px; cursor: pointer; }
-  .opt:hover { background: var(--hover); color: #fff; }
-  .opt[aria-checked="true"] { background: var(--btn-bg); color: var(--btn-ink); }
-  .opt:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-  .cta { display: grid; gap: 8px; }
-  .btn {
-    position: relative; display: block;
-    border: 0; background: var(--code-bg); color: var(--ink);
-    border-radius: 20px; padding: 22px 24px; font: inherit; font-weight: 600; text-align: center;
-    text-decoration: none; cursor: pointer; width: 100%;
-  }
-  .btn small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
-  .btn:hover, .btn.primary:hover { background: var(--hover); color: #fff; }
-  .btn:hover small { color: #fff; opacity: .8; }
-  .btn.primary { background: var(--btn-bg); color: var(--btn-ink); }
-  .btn.primary small { color: inherit; opacity: .7; }
-  .btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-  .card.plain { background: transparent; }
-  .thread { list-style: none; margin: 0 auto; padding: 0; max-width: 460px; color: var(--muted); font-size: 15px; }
-  .thread li::before { content: ""; display: block; width: 10px; height: 10px; margin: 8px auto 16px; border-radius: 50%; background: var(--hover); }
-  .thread li:not(:last-child)::after { content: ""; display: block; width: 2px; height: 40px; margin: 20px auto 0; background: var(--hover); opacity: .45; }
-  .notes { display: grid; margin: 32px 0 8px; }
-  .notes > p.note { grid-area: 1 / 1; margin: 0; }
-  .notes > p.note.off { visibility: hidden; }
-  /* Phones and other touch-only devices: none of the agent apps above can be opened from here,
-     so the page is the prompt and its copy button, nothing else. */
-  .phone .lede, .phone .pick, .phone .switch, .phone .cta, .phone .notes, .phone .plain { display: none; }
-  .phone .card.main h2.after { margin-top: 8px; }
-  .or-off { display: none; }
-  .phone .or { display: none; }
-  .phone .or-off { display: inline; }
-  p.note { color: var(--muted); font-size: 14px; line-height: 1.7; margin: 32px 0 8px; }
-  a { color: var(--accent-ink); }
-  code { background: var(--code-bg); padding: 1px 6px; border-radius: 5px; font-size: .9em; }
+@font-face{font-family:Geist;src:url(data:font/woff2;base64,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) format("woff2");font-weight:100 900}
+:root{color-scheme:light;--p:#9638EE;--y:#FFCC22;--g:#19E54C;--ink:#1C0A33;--mut:#675C75;--bg:#FBFAFC;--pad:clamp(22px,5vw,88px);--e:cubic-bezier(.3,.7,.1,1);--f:clamp(150px,min(16vw,25vh),260px)}
+*{box-sizing:border-box;min-width:0}
+html{height:100%;overflow:hidden}
+body{margin:0;height:100vh;height:100dvh;overflow:hidden auto;font:400 17px/1.5 Geist,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--p)}
+h1,h2,h3,p,ul,ol{margin:0;padding:0;list-style:none}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}a{color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.pg{position:relative;height:max(100vh,600px);height:max(100dvh,600px)}
+/* first page */
+.hero{display:flex;flex-direction:column}
+.wh{background:var(--bg);position:relative;z-index:6}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px var(--pad);font-weight:600;font-size:19px;letter-spacing:-.02em}
+.top span{display:flex;align-items:center;gap:10px}.top a{font-weight:500;font-size:15px;letter-spacing:0;text-decoration:none;color:var(--mut)}.top a:hover{color:var(--ink)}
+.logo{width:34px;height:34px;border-radius:23%;overflow:hidden;display:block}.logo svg{display:block}
+.hd{padding:clamp(14px,4vh,48px) var(--pad) clamp(26px,5vh,52px);display:grid;grid-template-columns:1.25fr 1fr;gap:40px;align-items:end}
+h1{font-weight:600;font-size:clamp(40px,min(5.300vw,10vh),88px);line-height:1;letter-spacing:-.05em;text-wrap:balance}
+.hd p{color:var(--mut);margin-bottom:20px;max-width:30em;font-size:18px}
+.slot{flex:1;min-height:0}.hero .slot{margin:clamp(24px,4vh,44px) var(--pad) -24px}
+/* picker */
+.in{display:flex;flex-wrap:wrap;gap:10px}
+.go{display:inline-flex;align-items:center;justify-content:center;height:54px;padding:0 20px;border-radius:13px;text-decoration:none;font-weight:600;font-size:17px;letter-spacing:-.01em;background:var(--y);color:var(--ink);transition:background .2s,transform .2s var(--e)}.go:hover{background:#FFD95C}.go:active{transform:scale(.97)}
+.lb{flex:1 0 100%;font-weight:500;font-size:15px;margin-bottom:-2px}
+.sm{display:none}.ot{background:#F0EBF5}.ot:hover{background:#E6DDEF}.ph,.phone .one,.phone .ot,.phone .lb{display:none}.phone .ph{display:inline-flex}
+#dock{position:fixed;z-index:20;left:50%;bottom:max(18px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;padding:7px;border-radius:18px;background:#fff;box-shadow:0 0 0 1px rgba(28,10,51,.08),0 16px 40px -12px rgba(28,10,51,.5);transform:translate(-50%,140%);visibility:hidden;transition:transform .5s var(--e),visibility .5s;white-space:nowrap}
+#dock.on{transform:translate(-50%,0);visibility:visible}#dock .go{height:44px;padding:0 17px;border-radius:11px;font-size:15.500px}#dock .lb{flex:none;margin:0 8px 0 13px}
+/* second and third page: words on the left, the window on the right */
+.two{color:#fff;display:grid;grid-template-columns:1fr 1fr;gap:clamp(30px,5vw,90px);align-items:center;padding:0 var(--pad) 70px}
+.two .slot{height:min(56vh,480px);margin-top:9vh}.two :focus-visible{outline-color:#fff}.pr :focus-visible{outline-color:var(--ink)}
+.pr{margin-top:clamp(10px,2vh,20px);padding:12px 12px 12px 16px;border-radius:14px;background:#fff;color:var(--ink);display:grid;grid-template-columns:1fr auto;gap:3px 14px;align-items:center;font-size:15px;line-height:1.35}.pr p{font-weight:600}.pr code{grid-column:1;font:inherit;color:var(--mut);overflow-wrap:anywhere;user-select:all}.pr .go{grid-area:1/2/3/3;height:42px;padding:0 18px;border-radius:10px;font-size:15.500px;min-width:88px}.phone .pr{display:none}
+#pz{position:fixed;z-index:21;right:var(--pad);bottom:max(18px,env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(28,10,51,.08),0 12px 30px -12px rgba(28,10,51,.5);display:grid;place-items:center}#pz svg{width:18px;height:18px;fill:var(--ink)}#pz .b,.paused #pz .a{display:none}.paused #pz .b{display:block}.still #pz{display:none}.paused .ask::after{animation:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}body:focus{outline:none}
+.cv{transition:background .4s}.lay ul{transition:opacity .25s}.nw .cv{background:#E3EEE6}.mv .lay ul{opacity:0}.trip.dk.gr .bt{background:var(--g);color:var(--ink)}
+.q{position:absolute;left:12px;bottom:12px;background:#fff;border-radius:11px;box-shadow:0 0 0 1px #E4DCEC,0 14px 30px -14px rgba(28,10,51,.5);padding:10px 15px 10px 12px;font-size:15px;line-height:1.3;display:grid;gap:7px;transition:opacity .3s,transform .4s var(--e);white-space:nowrap}.q.no{opacity:0;transform:translateY(10px)}.trip.sf strong{font-family:Georgia,'Times New Roman',serif;font-weight:700;letter-spacing:-.02em}.trip.dk{background:#241832}.trip.dk strong{color:#fff}.trip.dk span{color:#C3B5D3}.trip.dk .bt{background:#fff;color:var(--ink)}
+.foot{position:absolute;left:var(--pad);right:var(--pad);bottom:max(30px,env(safe-area-inset-bottom));display:flex;justify-content:flex-start;gap:22px;font-weight:500;font-size:15px}.foot a,.foot button{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+/* the one window and the one fist, carried through every page */
+#fix{position:fixed;inset:0;z-index:5;pointer-events:none}
+#win{position:absolute;left:0;top:0;container-type:size;will-change:transform}
+.fr{position:absolute;inset:0;border-radius:14px;background:#fff;box-shadow:0 24px 60px -18px rgba(28,10,51,.5);overflow:hidden;display:flex;flex-direction:column;transition:opacity .3s,transform .5s var(--e)}.fr.off{opacity:0;transform:scale(.95)}
+.bar{border-bottom:1px solid #EAE6EF;height:42px;flex:none;display:flex;align-items:center;gap:7px;padding:0 16px;font-size:13.500px;font-weight:500;color:#5F586B}.bar i{width:10px;height:10px;border-radius:50%;background:#DDD7E5}.bar span{margin-left:8px}
+.vs{position:relative;flex:1;min-height:0}.v{position:absolute;inset:0;opacity:0;transition:opacity .14s;background:#fff}.v.on{opacity:1;transition:opacity .25s .16s}
+#fi{display:grid;grid-template-columns:clamp(112px,22cqw,210px) 1fr}
+.lay{border-right:1px solid #EAE6EF;padding:14px 10px;font-size:13.500px}.lay li{position:relative;height:32px;border-radius:6px;transition:background .3s}.lay li+li{margin-top:2px}.lay li span{position:absolute;left:10px;top:0;line-height:32px;transition:opacity .12s;white-space:nowrap}.lay li:nth-child(n+2) span{left:22px}
+.lay li span:first-child{color:#8B8398}.lay li span:last-child{opacity:0;font-weight:500}.lay .ok{background:#F3EAFE}.lay .ok span:first-child{opacity:0}.lay .ok span:last-child{opacity:1}.lay .ok span:last-child,.lay li:not(.ok) span:first-child{transition:opacity .2s .12s}
+.cv{background:#F1EEF5;overflow:hidden;display:flex;align-items:flex-start;justify-content:center;padding-top:calc(var(--f)*.420);--sky1:#9FB3AC;--sky2:#D9C7AE;--sun:#C9745F;--h1:#7F93B8;--h2:#5E7A86;--wall:#D8CDBB;--roof:#A8806B;--btn:#6E7C86}
+.cv.ok{--sky1:#7C3AED;--sky2:#F3B4D0;--sun:#FFD66B;--h1:#5B2BB0;--h2:#2E1A57;--wall:#FBF1E6;--roof:#E58A6A;--btn:#17121F}
+.trip{position:relative;flex:none;width:clamp(122px,25cqw,250px);height:clamp(118px,50cqh,300px);background:#fff;border-radius:4px;padding:10px;display:flex;flex-direction:column;box-shadow:0 14px 30px -12px rgba(23,18,31,.25);outline:1.5px solid var(--p);outline-offset:4px;font-size:14px;transform-origin:50% 0;transition:border-radius .5s var(--e),background .7s}.trip>svg{transition:border-radius .5s var(--e)}.trip.rd{border-radius:22px}.trip.rd>svg{border-radius:14px}.trip.gr .bt{background:var(--g);color:var(--ink)}.trip.gr .bt,.trip .bt{transition:background .5s,color .5s}
+.trip>svg{flex:1;min-height:0;width:100%;border-radius:6px}.trip *{transition:fill .7s,stop-color .7s,background .7s}.trip strong{font-weight:600;font-size:clamp(12px,1.900cqw,17px);letter-spacing:-.03em;margin:9px 3px 0;white-space:nowrap}.trip span{color:#7A7386;margin:0 3px 8px;font-size:clamp(11px,1.500cqw,14px)}
+.trip>i{position:absolute;width:9px;height:9px;background:#fff;border:1.5px solid var(--p);margin:-5px}.trip>i:nth-of-type(1){left:-4px;top:-4px}.trip>i:nth-of-type(2){left:calc(100% + 4px);top:-4px}.trip>i:nth-of-type(3){left:-4px;top:calc(100% + 4px)}.trip>i:nth-of-type(4){left:calc(100% + 4px);top:calc(100% + 4px)}
+.bt{background:var(--btn);color:#fff;border-radius:8px;text-align:center;padding:clamp(6px,1cqw,10px);font-weight:500;font-size:clamp(11.500px,1.500cqw,14px);line-height:1.4;transition:background .7s}
+.sts{width:150px;margin-left:clamp(18px,6cqw,80px);display:grid;gap:14px;font-size:12.500px;color:#7A7386;transition:width .5s var(--e),margin .5s var(--e),opacity .3s;flex:none}.sts div:not(.bt){opacity:0;transform:translateY(-10px);transition:opacity .35s,transform .5s var(--e)}.sts div.ok:not(.bt){opacity:1;transform:none}.sts .bt{margin-top:5px}.sts .f{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--p)}.sts .o{opacity:.35}
+.slim .sts{width:0;margin-left:0;opacity:0;overflow:hidden;height:0}
+.menu{position:absolute;left:30%;top:9%;width:min(62%,400px);background:#241832;color:#fff;border-radius:12px;padding:8px;font-size:16px;box-shadow:0 16px 36px -14px rgba(28,10,51,.7);transition:opacity .3s,transform .4s var(--e);white-space:nowrap}
+.menu.no{opacity:0;transform:translateY(-8px)}.menu p{padding:6px 12px 7px;color:#B9A9CB;font-size:14px}.menu div{padding:9px 12px;border-radius:7px;transition:background .15s;overflow:hidden;text-overflow:ellipsis}.menu .hi{background:#7C2FD0}
+.menu.fl{background:#fff;color:var(--ink);box-shadow:0 0 0 1px #E4DCEC,0 16px 36px -14px rgba(28,10,51,.45)}.menu.fl p{color:var(--mut)}.menu.fl .hi{background:#E9D8FE}
+#ag{display:flex;flex-direction:column}
+.chat{flex:1;min-height:0;overflow:hidden;padding:clamp(12px,4cqh,24px) clamp(12px,3cqw,26px) 0;display:flex;flex-direction:column;gap:clamp(6px,2cqh,12px);font-size:16px;line-height:1.35}
+.chat::after{content:"";flex:0 0 1px}.chat>*{flex:none;transition:opacity .3s,transform .45s var(--e)}.chat>.no{opacity:0;transform:translateY(10px)}
+.bub{align-self:flex-end;max-width:80%;background:#F0EAF7;border-radius:14px 14px 4px 14px;padding:9px 14px;overflow-wrap:anywhere}
+.ln{display:flex;gap:10px;align-items:center;color:var(--mut)}.ln::before{content:"";width:9px;height:9px;border-radius:50%;background:#CFC6DA;flex:none;transition:background .3s}.ln.ok{color:var(--ink)}.ln.ok::before{background:var(--g)}.ln.pl{color:var(--ink);font-weight:500}.ln.pl::before{display:none}
+.box{margin:clamp(10px,3cqh,18px);border-radius:13px;box-shadow:inset 0 0 0 1.500px #DDD5E7;min-height:54px;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 17px;font-size:16px;line-height:1.3;flex:none}.box span{flex:1;overflow-wrap:anywhere}
+.box i{width:44px;height:38px;border-radius:10px;background:var(--ink);display:grid;place-items:center;flex:none;transition:transform .15s,background .15s}.box i.dn{transform:scale(.88);background:#7C2FD0}.box svg{width:20px;height:20px}
+.ask{position:absolute;z-index:7;left:50%;bottom:calc(var(--ov,0px) + clamp(14px,3vh,28px));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:99px;font-weight:500;font-size:clamp(16px,2.300cqw,21px);letter-spacing:-.015em;line-height:1;padding:.85em 1.300em;white-space:nowrap;box-shadow:0 14px 34px -10px rgba(28,10,51,.6);transition:opacity .3s}.ask.no{opacity:0}
+.ask::after{content:"";display:inline-block;width:2px;height:1.050em;background:var(--y);vertical-align:-.170em;margin-left:4px;animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:0}}
+.keys{position:absolute;right:clamp(12px,4cqw,30px);bottom:clamp(14px,5cqh,28px);display:flex;gap:9px;transition:opacity .3s,transform .5s var(--e)}.keys.no{opacity:0;transform:translateY(16px)}
+kbd{display:grid;place-items:center;width:clamp(46px,9cqw,66px);aspect-ratio:1;border-radius:13px;background:#fff;box-shadow:0 0 0 1px #DDD3E8,0 4px 0 #CFC2DE;font:500 clamp(20px,3.600cqw,27px) Geist,system-ui,sans-serif;transition:transform .12s,box-shadow .12s}.keys.dn kbd{transform:translateY(4px);box-shadow:0 0 0 1px #DDD3E8,0 0 0 #CFC2DE}
+.hand{position:absolute;z-index:8;left:0;top:0;width:0;height:0;will-change:transform}
+.hand>svg{position:absolute;width:var(--f);height:var(--f);overflow:visible;left:calc(var(--f)*-.560);top:calc(var(--f)*-.735);transform-origin:56% 73%;transition:transform .18s var(--e)}.hand.sq>svg{transform:scale(.94)}
+.gw{--gw:min(24vw,310px);position:absolute;left:calc(var(--gw)*-.5);top:-10px;width:var(--gw);border-top:34px solid #fff;height:clamp(90px,13vh,116px);background:#C9C3D0;border-radius:11px;box-shadow:0 22px 50px -16px rgba(28,10,51,.75);transition:background .5s,opacity .3s;opacity:0}.gw.on{opacity:1}.gw.ok{background:var(--g)}.gw span{position:absolute;left:14px;top:-34px;font:600 14px/34px Geist}
+.tag{position:absolute;left:calc(var(--f)*.270);top:calc(var(--f)*-.080);background:var(--ink);color:#fff;font-weight:500;font-size:clamp(14px,1.300vw,17px);line-height:1;padding:.6em .85em .68em;border-radius:3px 12px 12px 12px;white-space:nowrap;transition:opacity .25s,background .25s;opacity:0}.tag.on{opacity:1}.tag.un{left:0;top:calc(var(--f)*.340);transform:translateX(-50%);border-radius:12px}
+
+@media (max-width:1100px) and (max-aspect-ratio:1/1){
+ body{scroll-snap-type:y mandatory}.pg{scroll-snap-align:start;scroll-snap-stop:always;height:100vh;height:100dvh}
+ :root{--f:clamp(112px,20vh,150px)}
+ .top{padding:16px var(--pad) 12px}.logo{width:30px;height:30px}
+ .hd{grid-template-columns:1fr;gap:12px;padding:6px var(--pad) 20px}h1{font-size:clamp(38px,11.200vw,54px)}.hd p{font-size:16.500px;margin-bottom:14px}.phone .go{width:100%}
+ .hero .slot{margin:18px var(--pad) -24px}
+ .two{display:flex;flex-direction:column-reverse;justify-content:flex-start;align-items:stretch;gap:clamp(16px,3.500vh,30px);padding:0 var(--pad) 84px}
+ .two .slot{height:auto;margin-top:clamp(56px,10vh,96px)}.lt{flex:none}
+ #dock{left:var(--pad);right:calc(var(--pad) + 60px);bottom:max(14px,env(safe-area-inset-bottom));padding:0;background:none;box-shadow:none;transform:translateY(160%)}#dock.on{transform:none}#dock .lb{display:none}#dock .go{height:52px;border-radius:13px;font-size:clamp(14px,4vw,17px);padding:0 10px;flex:1 0 auto;box-shadow:0 12px 30px -10px rgba(28,10,51,.55)}
+ .lg{display:none}.sm{display:inline}.hd .lg{display:inline}.hd .sm{display:none}#pz{width:52px;height:52px;bottom:max(14px,env(safe-area-inset-bottom))}
+ .foot{display:none}
+ .bar{height:32px;font-size:12px;padding:0 12px}.bar i{width:8px;height:8px}
+ .lay{padding:8px 6px;font-size:12px}.lay li{height:28px}.lay li span{left:7px;line-height:28px}.lay li:nth-child(n+2) span{left:14px}
+ .cv{justify-content:flex-start;padding-left:18px}.trip{padding:7px}.sts{width:68px;margin-left:16px;font-size:10.500px;gap:7px}.sts .bt{margin-top:2px;font-size:11px;padding:5px 2px}
+ .q{left:8px;bottom:8px;font-size:12.500px;padding:7px 10px 7px 9px;gap:4px}.q .ln{gap:7px}.chat,.box,.menu{font-size:14px}.bub{padding:7px 11px;max-width:86%}.box{margin:10px;min-height:46px;padding:5px 5px 5px 12px}.menu{left:16%;width:80%;padding:5px;top:6%}.menu div{padding:7px 10px}.menu p{font-size:13px;padding:5px 10px 6px}
+ .gw{--gw:190px;height:80px;border-top-width:28px}.gw span{top:-28px;line-height:28px;font-size:13px;left:11px}
+}
+/* phones: every title stays in view, one description is open at a time */
+@media (max-width:599px) and (max-aspect-ratio:1/1){
+ .hd p .lg{display:none}.hd p .sm{display:inline}.hd{gap:16px;padding-bottom:26px}.hd p{font-size:17px;margin-bottom:20px}
+ .two{gap:clamp(22px,4.200vh,36px);padding-bottom:98px}
+ .tag.un{transform:translateX(-68%)}
+}
+/* short phones */
+@media (max-width:760px) and (max-aspect-ratio:1/1) and (max-height:620px){:root{--f:96px}.two .slot{margin-top:44px}.two{gap:16px;padding-bottom:84px}}
+@container (max-height:250px){.slim .cv{align-items:center;padding-top:0}.slim .trip{height:auto}.slim .trip>svg{flex:none;height:max(0px,calc(100cqh - 172px))}}
+@container (max-height:195px){.slim .trip>svg{display:none}}
+/* upright tablets: the stacked layout at a larger size */
+@media (min-width:600px) and (max-width:1100px) and (max-aspect-ratio:1/1){:root{--f:clamp(150px,16vh,210px)}.top{padding:24px var(--pad) 14px}h1{font-size:clamp(56px,9vw,92px)}.hd{padding:20px var(--pad) 34px;gap:18px}.hd p{font-size:20px}.two{gap:clamp(26px,3.500vh,46px);padding-bottom:104px}.two .slot{margin-top:clamp(90px,11vh,140px)}
+ .bar{height:42px;font-size:14px}.lay{padding:14px 10px;font-size:14px}.lay li{height:34px}.lay li span{line-height:34px}.cv{justify-content:center;padding-left:0}.trip{padding:10px}.sts{width:140px;margin-left:40px;font-size:13px;gap:14px}.sts .bt{font-size:14px;padding:8px}.chat,.box,.menu{font-size:17px}.gw{--gw:290px;height:110px}#dock{right:auto;left:var(--pad)}#dock .go{padding:0 24px}.phone #dock{right:calc(var(--pad) + 64px)}}
+@media (max-width:760px) and (max-aspect-ratio:1/1){.ask{left:14px;transform:none}}
+@media (min-width:600px) and (max-width:1100px) and (max-aspect-ratio:1/1){}
+/* short, wide windows */
+@media (max-width:900px) and (min-aspect-ratio:1/1) and (min-height:520px){#dock .lb,.lg{display:none}.sm{display:inline}.hd .lg{display:inline}.hd .sm{display:none}#dock .go{padding:0 14px}}
+@media (max-height:740px) and (min-aspect-ratio:1/1){.ask{left:14px;transform:none;font-size:15px}.two .slot{margin-top:7vh}.foot{bottom:26px}}
+@media (max-height:519px) and (min-aspect-ratio:1/1){.pg{height:max(100dvh,470px)}#dock{display:none}:root{--f:110px}.top{padding:12px var(--pad) 6px}.hd{padding:6px var(--pad) 18px}.hd p{font-size:15.500px;margin-bottom:10px}.go{height:44px;font-size:15px}.lb{display:none}.hero .slot{margin-top:18px}.two{padding-bottom:46px}.pr{display:none}.trip{height:128px}.cv{padding-top:22px}.foot{bottom:12px}#pz{width:44px;height:44px}}
+@media (max-width:1000px) and (min-aspect-ratio:1/1){}
+@media (max-width:1240px) and (min-aspect-ratio:1/1){.foot a{display:none}}
+/* the words: one line per point in large type, details only under the active one */
+h2{margin:0;font-weight:600;font-size:22px;line-height:1.25;letter-spacing:-.025em;padding-bottom:clamp(14px,2.600vh,26px)}
+.lt{container-type:inline-size}.li{--s:min(10.200cqw,8.600vh)}
+.li button{display:block;width:100%;text-align:left;font-weight:600;font-size:var(--s);line-height:1.13;letter-spacing:-.055em;color:#DFC3FC;transition:color .4s;border-radius:6px}
+.li .on button,.li button:hover{color:#fff}.two :focus-visible{outline-color:#fff}.pr :focus-visible{outline-color:var(--ink)}
+.li .m{display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;transition:grid-template-rows .5s var(--e),opacity .25s,visibility .5s}
+.li .on .m{grid-template-rows:1fr;visibility:visible;opacity:1;transition:grid-template-rows .5s var(--e),opacity .35s .12s,visibility 0s}
+.li .fd{overflow:hidden;min-height:0;font-weight:500;font-size:20px;line-height:1.4;letter-spacing:-.012em}.li .fd::before,.li .fd::after{content:"";display:block;height:8px}.li .fd::after{height:18px}.uz,.uz2{white-space:nowrap}
+.who{display:flex;flex-wrap:wrap;gap:8px;padding:2px}
+.who>*{display:flex;align-items:center;gap:7px;height:42px;padding:0 15px 0 11px;border-radius:12px;font-weight:600;font-size:16px;letter-spacing:-.015em;line-height:1;text-decoration:none;background:#7A20CE;color:#fff;white-space:nowrap}
+.who .yes{background:#fff;color:var(--ink)}.who .us{background:var(--y);color:var(--ink)}.who a:hover{text-decoration:underline;text-underline-offset:3px}
+.who svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:3.200;stroke-linecap:round;stroke-linejoin:round}
+.src{font-weight:500;font-size:14.500px;line-height:1.4;margin-top:clamp(10px,2vh,20px)}
+.num{--s:min(5.500cqw,4.700vh)}.num button{display:grid;grid-template-columns:1.500em 1fr;line-height:1.2;letter-spacing:-.04em;padding:.22em 0}.num b{font-weight:600}
+.num .fd{padding-left:calc(var(--s)*1.500);font-size:18px}.num .fd::before{height:0}.num .fd::after{height:12px}
+@media (max-width:1240px) and (min-aspect-ratio:1/1){.who{gap:6px}.who>*{height:36px;font-size:14px;padding:0 11px 0 8px;gap:5px;border-radius:10px}.who svg{width:17px;height:17px}.li .fd{font-size:17px}h2{font-size:19px}}
+@media (min-width:600px) and (max-width:1100px) and (max-aspect-ratio:1/1){h2{font-size:24px}.li{--s:min(10cqw,5.600vh)}.num{--s:34px}.who>*{height:48px;font-size:18px}}
+@media (max-width:599px) and (max-aspect-ratio:1/1){
+ h2{font-size:17px;padding-bottom:clamp(6px,1.200vh,12px)}.li{--s:min(10.200cqw,5.600vh)}.li .fd{font-size:16px}.li .fd::before{height:5px}.li .fd::after{height:11px}
+ .who{display:grid;grid-template-columns:1fr 1fr;gap:6px}.who>*{height:36px;font-size:15px;border-radius:10px}.src{font-size:13.500px;margin-top:8px}.num{--s:clamp(18px,5.600cqw,22px)}.num .fd{font-size:15.500px}}
+@media (max-height:620px) and (max-aspect-ratio:1/1){.who>*{height:32px;font-size:14px}.li .fd::after{height:8px}.src{display:none}}
+@media (max-height:740px) and (min-aspect-ratio:1/1){.num .fd{font-size:16px}.num .fd::after{height:8px}}
+@media (max-height:519px) and (min-aspect-ratio:1/1){.li{--s:min(9cqw,34px)}.num{--s:20px}h2{font-size:16px;padding-bottom:6px}.li .fd{font-size:15px}.li .fd::after{height:8px}.who>*{height:30px;font-size:13px}}
+@container (max-width:470px){.who{display:grid;grid-template-columns:1fr 1fr;max-width:350px}}
+@media (min-width:600px){#one .li{--s:min(13cqw,10.500vh)}}
+@media (min-height:741px) and (min-aspect-ratio:1/1){.pr{margin-top:26px}}
+@media (min-height:741px) and (min-aspect-ratio:1/1){.still .li button{color:#fff}.still .li .m{grid-template-rows:1fr;visibility:visible;opacity:1}}
+/* computers: pages come to rest whole, so the words always line up with the window */
+body.snap{scroll-snap-type:y mandatory}.snap .pg{scroll-snap-align:start;scroll-snap-stop:always}
+@media (min-aspect-ratio:1/1){.lt{margin-top:9vh}}
+@media (max-height:740px) and (min-aspect-ratio:1/1){.lt{margin-top:7vh}}
+@media (max-width:1240px) and (min-aspect-ratio:1/1) and (min-height:520px){:root{--f:clamp(112px,min(12.500vw,22vh),156px)}}
+.pr{display:block;margin-top:clamp(8px,1.600vh,18px);padding:0;background:none;color:#fff;font-size:16px;line-height:1.4}.pr p{font-weight:500}.pr .cp{height:auto;min-width:0;padding:4px 0;background:none;color:#fff;font-size:16px;font-weight:600;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.500px;border-radius:4px}.pr .cp:hover{background:none}.pr :focus-visible{outline-color:#fff}
+.pr code{display:none;margin-top:6px;color:#fff}.pr.fail code{display:block}.phone .pr{display:none}
+/* no bounce past the first page; the white also carries on above it, so the sleeve can never show there */
+html,body{overscroll-behavior:none}.wh::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:100vh;background:var(--bg)}
+/* layers: an open arrow on the parent, like Figma's own list */
+#fi{grid-template-columns:clamp(140px,22cqw,210px) 1fr}.lay li:first-child::before{content:"";position:absolute;left:10px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid #5F586B;border-width:0 1.500px 1.500px 0;transform:rotate(45deg)}
+.lay li:first-child span{left:24px}.lay li:nth-child(n+2) span{left:34px}
+@media (max-width:1100px) and (max-aspect-ratio:1/1){.lay li:first-child span{left:19px}.lay li:nth-child(n+2) span{left:26px}.lay li:first-child::before{left:7px;width:5px;height:5px;margin-top:-4px}#fi{grid-template-columns:clamp(118px,22cqw,210px) 1fr}}
+body:not(.snap){scroll-snap-type:none}
+/* less empty space above the floating window: it sits higher and is taller */
+@media (min-aspect-ratio:1/1){.two .slot{height:min(66vh,640px);margin-top:3vh}.lt{margin-top:3vh}}
+@media (max-width:1100px) and (max-aspect-ratio:1/1){.two .slot{margin-top:clamp(18px,3.600vh,34px)}}
+@media (min-width:600px) and (max-width:1100px) and (max-aspect-ratio:1/1){.two .slot{margin-top:clamp(40px,5vh,64px)}}
+@media (max-height:519px) and (min-aspect-ratio:1/1){.pg{height:max(100dvh,390px)}.two .slot{height:min(72vh,320px);margin-top:0}.lt{margin-top:0}.two{padding-bottom:20px}}
+/* the button holds a label, so it gets a closed arrow; the photo holds nothing */
+.lay li:first-child::before,.lay li:last-child::before{border-color:#3D3150;border-width:0 1.750px 1.750px 0}
+.lay li:last-child::before{content:"";position:absolute;left:19px;top:50%;width:6px;height:6px;margin-top:-3.500px;border-style:solid;transform:rotate(-45deg)}
+@media (max-width:1100px) and (max-aspect-ratio:1/1){.lay li:last-child::before{left:13px;width:5px;height:5px;margin-top:-3px}}
+/* setup steps are small on phones, so waiting steps stay near white and the active one is marked by its number */
+@media (max-width:599px) and (max-aspect-ratio:1/1),(max-height:519px) and (min-aspect-ratio:1/1){.num button{color:#F8F2FF;align-items:center}.num b{width:1.350em;height:1.350em;line-height:1.350em;margin:-.075em 0 -.075em -.200em;border-radius:50%;text-align:center;letter-spacing:0;font-size:.900em}.num .on b{background:#fff;color:var(--ink)}}
+@media (max-width:359px){.who>*{padding:0 8px 0 7px;gap:5px;font-size:14px}}
+@media (min-width:1101px) and (max-width:1240px){.foot a{display:none}}
+@media (forced-colors:active){#pz svg{fill:CanvasText}}
+@media(prefers-reduced-motion:reduce){*,::after,::before{transition:none!important;animation:none!important}}
 </style>
-<script>
-  // Phone / tablet detection: touch-only pointer, or a mobile user agent.
-  (function () {
-    var touchOnly = window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-    var mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    if (touchOnly || mobileUA) document.documentElement.className += ' phone';
-  })();
-</script>
-</head>
-<body>
-<div class="wrap">
-  <h1>Install or update Grip</h1>
-  <p class="lede">Your agent does the work. Pick where to send it.</p>
+<script>if(matchMedia('(hover: none) and (pointer: coarse)').matches||/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent))document.documentElement.className='phone'</script>
+</head><body tabindex="-1"><main>
+<section class="pg hero"><div class="wh"><div class="top"><span><i class="logo"><svg viewBox="100 100 824 824" xmlns="http://www.w3.org/2000/svg"><rect x="100" y="100" width="824" height="824" fill="#A855F7"/><g stroke="#15131A" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"><path d="M560 60 L640 300 C740 262 850 238 1000 226 L1000 60 Z" fill="#19E54C"/><path d="M60 60 C70 250 110 372 206 420 L640 250 C676 190 684 120 676 60 Z" fill="#19E54C"/><path d="M214 420 C218 520 238 620 272 700 C300 772 356 826 424 838 C470 844 506 832 524 806 C566 812 604 794 618 764 C664 768 712 742 728 700 C782 690 818 640 812 578 C806 510 796 452 768 402 C736 344 676 306 604 282 C480 220 300 280 214 420 Z" fill="#FFCC22"/><path d="M524 806 C488 806 452 794 424 770 M618 764 C576 768 536 752 508 722 M728 700 C676 716 622 694 594 640 C584 632 566 630 546 634" fill="none"/><path d="M728 700 C746 636 734 560 690 500 M690 500 C672 520 676 560 696 588" fill="none"/><path d="M150 392 C138 322 190 262 288 218 C400 170 512 160 590 184 C632 200 644 262 632 318 C616 332 596 322 580 312 C470 292 330 330 236 440 C222 456 196 456 184 440 C170 424 158 410 150 392 Z" fill="#19E54C"/><path d="M214 262 C222 312 244 362 274 398 M330 202 C334 244 350 292 372 332 M462 176 C476 212 486 258 490 302" fill="none" style="stroke-width:14"/></g></svg></i>Grip</span><a href="https://github.com/spendolas/grip">GitHub</a></div>
+ <div class="hd"><h1>Give your agent a grip on Figma</h1><div><p><span class="lg">Say what you want and it does it, right in the file you have open. Free, for the Figma desktop app on Mac and Windows.</span><span class="sm">Ask, and it edits the Figma file you have open. Free for Mac and Windows.</span></p><div class="in"><b class="lb">Install with</b><a class="go one">Claude</a><a class="go one">Cursor</a><a class="go one">Codex</a><button class="go ot"><span class="lg">Any other: copy prompt</span><span class="sm">Copy prompt</span></button><button class="go ph">Copy link for your computer</button></div></div></div></div><div class="slot"></div></section>
+<section class="pg two" id="one"><div class="lt"><h2>How Grip works</h2><ul class="li"><li class=on><button aria-expanded="true"><span>Any agent</span></button><div class="m"><div class="fd">If it supports MCP and can run commands.</div></div></li><li><button aria-expanded="false"><span>Easy to undo</span></button><div class="m"><div class="fd">Step by step, with <span class="uz">⌘Z</span>.</div></div></li><li><button aria-expanded="false"><span>Runs locally</span></button><div class="m"><div class="fd">In the Figma app. No Grip account needed.</div></div></li></ul></div><div class="slot"></div></section>
+<section class="pg two" id="cmp"><div class="lt"><h2>How Grip compares</h2><ul class="li"><li class=on><button aria-expanded="true"><span>Copy between files</span></button><div class="m"><div class="fd"><div class="who"><span class="us"><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Grip</span><a href="https://help.figma.com/hc/en-us/articles/39252411778583-Figma-MCP-server-FAQs"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Figma</a><a href="https://github.com/southleft/figma-console-mcp"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Figma Console</a><a href="https://github.com/grab/cursor-talk-to-figma-mcp"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Talk to Figma</a></div></div></div></li><li><button aria-expanded="false"><span>Use any MCP agent</span></button><div class="m"><div class="fd"><div class="who"><span class="us"><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Grip</span><a href="https://help.figma.com/hc/en-us/articles/39252411778583-Figma-MCP-server-FAQs"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Figma</a><a href="https://github.com/southleft/figma-console-mcp" class=yes><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Figma Console</a><a href="https://github.com/grab/cursor-talk-to-figma-mcp" class=yes><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Talk to Figma</a></div></div></div></li><li><button aria-expanded="false"><span>Use installed fonts</span></button><div class="m"><div class="fd"><div class="who"><span class="us"><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Grip</span><a href="https://help.figma.com/hc/en-us/articles/39252411778583-Figma-MCP-server-FAQs"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Figma</a><a href="https://github.com/southleft/figma-console-mcp" class=yes><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Figma Console</a><a href="https://github.com/grab/cursor-talk-to-figma-mcp"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Talk to Figma</a></div></div></div></li><li><button aria-expanded="false"><span>Edit variables</span></button><div class="m"><div class="fd"><div class="who"><span class="us"><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Grip</span><a href="https://help.figma.com/hc/en-us/articles/39252411778583-Figma-MCP-server-FAQs" class=yes><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Figma</a><a href="https://github.com/southleft/figma-console-mcp" class=yes><svg viewBox="0 0 28 28" role="img" aria-label="Yes:"><path d="M7 14.500l4.700 4.700L21 9.500"/></svg>Figma Console</a><a href="https://github.com/grab/cursor-talk-to-figma-mcp"><svg viewBox="0 0 28 28" role="img" aria-label="No:"><path d="M9 9l10 10M19 9L9 19"/></svg>Talk to Figma</a></div></div></div></li></ul><p class="src">MCP servers for Figma, checked December 2026</p></div><div class="slot"></div></section>
+<section class="pg two" id="end"><div class="lt"><h2>How to finish the setup</h2><ol class="li num"><li class=on><button aria-expanded="true"><b>1</b><span><span id=s1>Press Enter in your agent</span></span></button><div class="m"><div class="fd">Then answer its questions.</div></div></li><li><button aria-expanded="false"><b>2</b><span>Import the plugin in Figma</span></button><div class="m"><div class="fd">Pick the file it shows you, then run Grip.</div></div></li><li><button aria-expanded="false"><b>3</b><span>Tell your agent it is open</span></button><div class="m"><div class="fd">The grey strip in Figma turns green.</div></div></li><li><button aria-expanded="false"><b>4</b><span>Restart your agent</span></button><div class="m"><div class="fd">Then ask it for something.</div></div></li></ol><div class="pr"><p>Nothing opened? <button class="go cp">Copy the prompt</button></p><code id="pt">Install or update Grip from https://github.com/spendolas/grip/releases/latest</code></div></div><div class="slot"></div>
+ <div class="foot"><button id="up">Back to the top</button><a href="https://github.com/spendolas/grip">Source on GitHub</a></div></section>
+</main>
+<div id="fix" aria-hidden="true"><div id="win"><div class="fr"><div class="bar"><i></i><i></i><i></i><span id="ti">Trips</span></div><div class="vs">
+ <div class="v on" id="fi"><div class="lay"><ul><li><span>Frame 427</span><span>Trip card</span></li><li><span>Rectangle 12</span><span>Photo</span></li><li><span>Group 9 copy</span><span>Button</span></li></ul></div><div class="cv"><div class="trip"><svg viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sk" x2="0" y2="1"><stop style="stop-color:var(--sky1)"/><stop offset=".8" style="stop-color:var(--sky2)"/></linearGradient></defs><path d="M0 0h300v300H0z" fill="url(#sk)"/><circle cx="205" cy="104" r="38" style="fill:var(--sun)"/><path d="M0 172c50-34 92-30 140-8s102 12 160-22v158H0z" style="fill:var(--h1)"/><g style="fill:var(--wall)"><path d="M28 186h40v60H28zM74 170h34v76H74zM114 190h46v56h-46zM176 180h36v66h-36zM218 194h50v52h-50z"/></g><g style="fill:var(--roof)"><path d="M22 188l26-20 26 20zM68 172l23-22 23 22zM108 192l29-19 29 19zM170 182l24-22 24 22zM212 196l31-19 31 19z"/></g><g style="fill:var(--h1)"><path d="M40 200h7v12h-7zM52 200h7v12h-7zM84 186h6v11h-6zM94 186h6v11h-6zM126 204h7v12h-7zM142 204h7v12h-7zM186 196h6v11h-6zM197 196h6v11h-6zM230 208h8v12h-8zM248 208h8v12h-8z"/></g><path d="M0 238c60-26 118-16 172-4s88 6 128-10v76H0z" style="fill:var(--h2)"/></svg><strong>Lisbon, two nights</strong><span>From €240</span><div class="bt">Book it</div><i></i><i></i><i></i><i></i></div><div class="sts"><div>Default<div class="bt">Book it</div></div><div>Focused<div class="bt f">Book it</div></div><div>Off<div class="bt o">Book it</div></div></div></div>
+  <div class="menu no"><p>Plugins › Development</p><div>Import plugin from manifest…</div><div>New plugin…</div></div><div class="menu fl no"><p>figma-plugin</p><div>code.js</div><div>manifest.json</div><div>ui.html</div></div><div class="menu no"><p>Plugins › Development</p><div>Grip</div><div>Import plugin from manifest…</div></div><div class="q no"><div class="ln">Claude: green</div><div class="ln">Your own: €199</div></div><div class="keys no"><kbd>⌘</kbd><kbd>Z</kbd></div></div>
+ <div class="v" id="ag"><div class="chat"></div><div class="box"><span></span><i><svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4v5a3 3 0 0 1-3 3H4M8 8l-4 4 4 4"/></svg></i></div></div></div></div>
+ <div class="ask"></div><div class="hand"><div class="gw"><span>Grip</span></div><svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g stroke="#15131A" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"><path d="M96 -7000 L96 60 C100 250 126 372 206 420 L640 250 C676 190 684 120 676 60 L676 -7000 Z" fill="#19E54C"/><path d="M214 420 C218 520 238 620 272 700 C300 772 356 826 424 838 C470 844 506 832 524 806 C566 812 604 794 618 764 C664 768 712 742 728 700 C782 690 818 640 812 578 C806 510 796 452 768 402 C736 344 676 306 604 282 C480 220 300 280 214 420 Z" fill="#FFCC22"/><path d="M524 806 C488 806 452 794 424 770 M618 764 C576 768 536 752 508 722 M728 700 C676 716 622 694 594 640 C584 632 566 630 546 634" fill="none"/><path d="M728 700 C746 636 734 560 690 500 M690 500 C672 520 676 560 696 588" fill="none"/><path d="M150 392 C138 322 190 262 288 218 C400 170 512 160 590 184 C632 200 644 262 632 318 C616 332 596 322 580 312 C470 292 330 330 236 440 C222 456 196 456 184 440 C170 424 158 410 150 392 Z" fill="#19E54C"/><path d="M214 262 C222 312 244 362 274 398 M330 202 C334 244 350 292 372 332 M462 176 C476 212 486 258 490 302" fill="none" style="stroke-width:14"/></g></svg><div class="tag"></div></div></div></div>
+<div class="sr" role="status" id="live"></div><button id="pz" aria-label="Pause the animation"><svg class="a" viewBox="0 0 18 18"><path d="M4 2.500h3.500v13H4zM10.500 2.500H14v13h-3.500z"/></svg><svg class="b" viewBox="0 0 18 18"><path d="M5 2.300v13.400L15.500 9z"/></svg></button>
+<div id="dock" role="group" aria-label="Install with"><b class="lb">Install with</b><a class="go one">Claude</a><a class="go one">Cursor</a><a class="go one">Codex</a><button class="go ot"><span class="lg">Any other: copy prompt</span><span class="sm">Copy prompt</span></button><button class="go ph">Copy link for your computer</button></div>
+<script>{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],calm=matchMedia('(prefers-reduced-motion: reduce)').matches,body=document.body;
+const P='Install or update Grip from https://github.com/spendolas/grip/releases/latest',A={Claude:'claude://code/new?q=',Cursor:'cursor://anysphere.cursor-deeplink/prompt?text=',Codex:'codex://new?prompt='};
+const JOB=['Rename my layers','Give this button states','Make the colours match'];let who='Your agent';
+/* install */
+const live=t=>{$('#live').textContent='';setTimeout(()=>$('#live').textContent=t,60)};
+const copy=(b,t,said,no,yes,fail)=>{const was=b.innerHTML;b.addEventListener('click',async()=>{let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){ok=false}b.textContent=ok?said:no;live(ok?'Copied':'Copying did not work');clearTimeout(b.k);b.k=setTimeout(()=>b.innerHTML=was,ok?2400:6000);(ok?yes:fail)?.()})};
+const sel=()=>{$('.pr').classList.add('fail');const r=document.createRange();r.selectNodeContents($('#pt'));getSelection().removeAllRanges();getSelection().addRange(r)};
+const first=c=>{$('#s1').textContent=c?'Paste the prompt, press Enter':'Press Enter in your agent'};
+$$('.one').forEach(a=>a.href=A[a.textContent]+encodeURIComponent(P));$$('.ot').forEach(b=>copy(b,P,'Copied, paste it in','Select it to copy',()=>{first(1);next('Your agent')},()=>{first(1);next('Your agent');sel()}));$$('.ph').forEach(b=>copy(b,'https://spendolas.github.io/grip/','Copied','spendolas.github.io/grip'));copy($('.cp'),P,'Copied','Selected',()=>first(1),()=>{first(1);sel()});
+new IntersectionObserver(e=>$('#dock').classList.toggle('on',!e[0].isIntersecting)).observe($('.in'));
+if(!/Mac|iPhone|iPad/.test(navigator.userAgent)){const k=$('kbd');k.textContent='Ctrl';$('.uz').textContent='Ctrl Z';k.style.fontSize='17px'}
 
-  <div class="card main">
-    <h2 class="first pick">Pick your agent</h2>
-    <div class="switch" role="radiogroup" aria-label="Pick your agent" id="switch"></div>
+/* one window: its box glides from the slot on one page to the slot on the next as you scroll */
+const pgs=$$('.pg'),slots=$$('.slot'),win=$('#win'),hand=$('.hand'),trip=$('.trip'),clamp=(a,l,h)=>Math.max(l,Math.min(h,a));
+let was=0,rolled=-1e4,X=0,Y=0,VX=0,VY=0,fits=false,R=[],W0=0,H0=0,page=0;
+const measure=()=>{const st=body.scrollTop;R=slots.map((s,i)=>{const b=s.getBoundingClientRect(),o=pgs[i].getBoundingClientRect();return[b.left,b.top-o.top,b.width,b.height]});tops=pgs.map(p=>p.offsetTop);fits=pgs.every(p=>p.offsetHeight<=innerHeight+80);body.classList.toggle('snap',fits)};let tops=[0,1,2,3];
+const place=()=>{const s=body.scrollTop;if(s!==was){was=s;rolled=performance.now()}let i=0;while(i<tops.length-2&&s>=tops[i+1])i++;const p=clamp((s-tops[i])/(tops[i+1]-tops[i]),0,1),q=i?p:clamp(p*1.700,0,1),e=q*q*(3-2*q),r=R[i].map((a,n)=>a+(R[i+1][n]-a)*(n===0||n===2?e:p));
+ const w=Math.round(r[2]),h=Math.round(r[3]);if(w!==W0||h!==H0){if(W0){X*=w/W0;Y*=h/H0}win.style.width=(W0=w)+'px';win.style.height=(H0=h)+'px'}win.style.transform=`translate(${r[0]}px,${r[1]}px)`;win.style.setProperty('--ov',i?'0px':24*(1-p)+'px');
+ let n=0;while(n<tops.length-1&&s>=tops[n]+(tops[n+1]-tops[n])*(n?.5:.55))n++;if(n!==page){page=n;scene(n)}};
+addEventListener('resize',measure);
 
-    <div class="cta" id="cta"></div>
+/* one fist: a critically damped move towards its target, in the window's own coordinates */
+/* while the pages move, the fist rides along with the window; it sets off for its next job once they rest */
+let tg=()=>[0,0],last=0,held=false,ang=0,va=0,lift=0;
+const F=()=>hand.children[1].getBoundingClientRect().width||160,off=e=>{let l=0,t=0;for(let n=e;n&&n!==win;n=n.offsetParent){l+=n.offsetLeft;t+=n.offsetTop}return[l,t]};
+const to=(e,fx,fy,dx=0,dy=0)=>{tg=()=>{const[l,t]=off(e);return[l+e.offsetWidth*fx+dx,t+e.offsetHeight*fy+dy]}},hold=()=>to(trip,.55,0,0,8),rest=()=>{tg=()=>[W0*.74,-8]},aside=(e,fy=.3)=>{tg=()=>{const[l]=off(trip),t=off(e)[1];return[Math.min(l+trip.offsetWidth+F()*.62,innerWidth-R[page][0]-F()*.46),Math.min(t+e.offsetHeight*fy,H0-F()*.62)]}},away=()=>{tg=()=>[W0*.62,-innerHeight*.6]};
+const moving=()=>performance.now()-rolled<110;const tick=n=>{const d=Math.min(.033,(n-last)/1000||.016);last=n;place();if(paused){requestAnimationFrame(tick);return}const[a,b0]=tg(),b=b0-lift,w=6;if(moving()){VX*=.86;VY*=.86}else{VX+=(w*w*(a-X)-2*w*VX)*d;VY+=(w*w*(b-Y)-2*w*VY)*d}X+=VX*d;Y+=VY*d;va+=(-60*ang-5*va)*d;ang+=va*d;
+ const g=calm?0:Math.sin(n/1100)*.5+ang;hand.style.transform=`translate(${X}px,${Y}px) rotate(${clamp(-VX*.004,-4,4)+g*.6}deg)`;trip.style.transform=held?`translateY(${Y-b0}px) rotate(${g}deg)`:'';requestAnimationFrame(tick)};
 
-    <div class="notes" id="note"></div>
+/* scenes */
+const L=$$('.lay li'),st=$$('.sts>div'),cv=$('.cv'),ask=$('.ask'),keys=$('.keys'),tag=$('.tag'),gw=$('.gw'),fr=$('.fr'),chat=$('.chat'),inp=$('.box span'),ent=$('.box i'),mn=$$('.menu'),fi=$('#fi'),ag=$('#ag');
+let paused=false;const pause=v=>{paused=v;document.documentElement.classList.toggle('paused',v);$('#pz').setAttribute('aria-label',v?'Play the animation':'Pause the animation')};$('#pz').onclick=()=>pause(!paused);
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),cl=(e,c,o)=>e.classList.toggle(c,o);let turn=0;
+const view=(v,t)=>{cl(fi,'on',v===fi);cl(ag,'on',v===ag);$('#ti').textContent=t||(v===fi?file:who)};
+const step=n=>$$('.li',pgs[page]).forEach(u=>$$('li',u).forEach((s,i)=>{const b=$('button',s);cl(s,'on',i===n);b.setAttribute('aria-expanded',i===n||open());if(i===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}));
+const clear=()=>{held=false;lift=0;cl(tag,'on',false);cl(gw,'on',false);cl(gw,'ok',false);cl(keys,'no',true);cl(ask,'no',true);mn.forEach(m=>cl(m,'no',true));$$('.menu div').forEach(e=>cl(e,'hi',false));cl(hand,'sq',false);cl(fr,'off',false);cl(ent,'dn',false);cl(win,'mv',false);cl($('.q'),'no',true);$$('.q .ln').forEach(e=>cl(e,'ok',false))};
+const say=(t,c)=>{const e=document.createElement('div');e.className=c+' no';e.textContent=t;chat.append(e);e.offsetWidth;chat.scrollTo({top:9999,behavior:calm?'auto':'smooth'});e.classList.remove('no');return e};
+let price=240;const T1=$('strong',trip),T2=$('span',trip),card=(r=0,n=0,g=0,es=0,sf=0,dk=0)=>{cl(trip,'sf',!!sf);cl(trip,'dk',!!dk);cl(trip,'rd',!!r);cl(trip,'gr',!!g);T1.textContent=es?'Lisboa, 3 noches':n?'Lisbon, 3 nights':'Lisbon, two nights';T2.textContent=(es?'Desde €':'From €')+price;$('.bt',trip).textContent=es?'Reservar':'Book it'};
+let file='Trips';const Q=$('.q'),qs=$$('.q .ln'),inFile=w=>{file=w?'Website':'Trips';cl(win,'nw',w);if(fi.classList.contains('on'))$('#ti').textContent=file};
+const TAGS=[['Claude','#7C2FD0','#fff'],['Cursor','#1C0A33','#fff'],['Codex','#19E54C','#1C0A33']];
+async function scene(pg,from=0){const me=++turn;clear();cl(win,'slim',pg>0);
+ const Z=async ms=>{await wait(ms);while(document.hidden||paused||moving())await wait(120);if(me!==turn)throw 0};
+ const sq=async()=>{cl(hand,'sq',true);await Z(180);cl(hand,'sq',false)};
+ const pill=async t=>{cl(ask,'no',false);for(let i=1;i<=t.length;i++){ask.textContent=t.slice(0,i);await Z(30)}await Z(300)};
+ const name=i=>{const s=L[i].children[0],x=Math.max(...L.map(l=>off(l.children[0])[0]+l.children[0].offsetWidth))+F()*.480;tg=()=>{const[,t]=off(L[i]);return[Math.max(x,off(L[i])[0]+L[i].offsetWidth),t+L[i].offsetHeight*.7]}};
+ const rename=async()=>{for(let i=0;i<3;i++){name(i);await Z(i?560:1050);await sq();cl(L[i],'ok',true);await Z(240)}};
+ const paint=async()=>{hold();await Z(950);await sq();held=true;lift=12;va=34;await Z(350);cl(cv,'ok',true)};
+ const blank=()=>{L.forEach(e=>cl(e,'ok',false));st.forEach(e=>cl(e,'ok',false));cl(cv,'ok',false)};
+ const done=()=>{L.forEach(e=>cl(e,'ok',true));cl(cv,'ok',true)};
+ const send=async()=>{to(ent,.6,.6);await Z(1000);cl(hand,'sq',true);cl(ent,'dn',true);await Z(170);cl(hand,'sq',false);cl(ent,'dn',false);say(inp.textContent,'bub');inp.textContent='';rest()};
+ const typ=async t=>{for(let i=1;i<=t.length;i++){inp.textContent=t.slice(0,i);await Z(28)}await Z(250)};
+ const pick=async(e,x)=>{to(e,x,.7);await Z(950);cl(hand,'sq',true);cl(e,'hi',true);await Z(170);cl(hand,'sq',false)};
+ inFile(pg>2);price=pg>2?199:240;if(pg)step(from);try{await Z(10);for(;;from=0){
+  if(pg===0){view(fi);blank();card();hold();await pill(JOB[0]);await rename();
+   await pill(JOB[1]);to($('.trip .bt'),.62,.45);await Z(950);await sq();for(let i=0;i<3;i++){to(st[i],1,.72,F()*.200);await Z(i?480:800);cl(st[i],'ok',true)}await Z(250);rest();await Z(700);
+   await pill(JOB[2]);await paint();await Z(4300);lift=0;await Z(700);held=false}
+  if(pg===1){view(fi);
+   card();if(from<1){step(0);done();for(let i=0;i<3;i++){const[t,e,x,y,f]=[['Round the corners',trip,1,.04,()=>card(1)],['Make it three nights',T1,1,.7,()=>card(1,1)],['Make the button green',$('.bt',trip),.8,.6,()=>card(1,1,1)]][i];[tag.textContent,tag.style.background,tag.style.color]=TAGS[i];cl(tag,'on',true);cl(tag,'un',true);to(e,1,y,i?F()*.330:0);await pill(t);await Z(450);cl(ask,'no',true);await sq();f();aside(e,y);await Z(1500)}await Z(300)}
+   if(from<2){done();card(1,1,1);cl(tag,'on',false);cl(ask,'no',true);step(1);cl(keys,'no',false);await Z(300);to(keys.children[1],.55,.35);await Z(1100);
+    {const f=()=>card(1,1);cl(keys,'dn',true);cl(hand,'sq',true);await Z(150);cl(keys,'dn',false);cl(hand,'sq',false);f();await Z(1900)}cl(keys,'no',true)}
+   step(2);away();await Z(850);cl(gw,'on',true);tg=()=>[W0*.62,H0*.42];await Z(1300);cl(gw,'ok',true);await Z(2900);away();await Z(850);cl(gw,'on',false);cl(gw,'ok',false)}
+  if(pg===2){price=240;chat.textContent='';inp.textContent='';done();card(1,1);
+   if(from<1){step(0);inFile(false);view(fi);hold();await pill('Copy this to the Website file');await Z(450);cl(ask,'no',true);await sq();held=true;lift=F()*.160;await Z(650);cl(win,'mv',true);await Z(250);inFile(true);await Z(900);lift=0;await Z(650);held=false;cl(win,'mv',false);aside(trip,.3);await Z(2300)}
+   inFile(true);view(fi);
+   if(from<2){step(1);card(1,1);cl(ask,'no',true);cl(Q,'no',false);await Z(500);for(let i=0;i<2;i++){to(i?T2:$('.bt',trip),1,i?.6:.4,F()*.330);await Z(1050);await sq();if(i)price=199;card(1,1,1);cl(qs[i],'ok',true);await Z(1100)}aside(trip,.3);await Z(1700);cl(Q,'no',true)}
+   price=199;if(from<3){step(2);card(1,1,1);to(T1,1,.7,F()*.330);await pill('Use a font from my computer');await Z(450);cl(ask,'no',true);await sq();card(1,1,1,0,1);aside(T1,.7);await Z(2200)}
+   step(3);card(1,1,1,0,1);to(trip,1,.25,F()*.200);await Z(500);await pill('Switch the variables to dark');await Z(450);cl(ask,'no',true);await sq();card(1,1,1,0,1,1);aside(trip,.3);await Z(3600)}
+  if(pg===3){chat.textContent='';inp.textContent='';rest();
+   if(from<1){step(0);view(ag);inp.textContent=P;await Z(1100);await send();await Z(500);const ln=async t=>{const e=say(t,'ln');await Z(620);cl(e,'ok',true)};await ln('Downloading Grip');await ln('Checking the files');await Z(200);say('Can Grip run in the background?','ln pl');await Z(700);await typ('Yes');await send();await Z(500);await ln('Installing');await Z(200);say('Now import manifest.json in Figma','ln pl');await Z(1700)}
+   done();card(1,1,1,0,1,1);
+   if(from<2){step(1);view(fi);cl(mn[0],'no',false);await Z(700);await pick(mn[0].children[1],.88);await Z(260);cl(mn[0],'no',true);cl(mn[1],'no',false);await Z(450);await pick(mn[1].children[2],.66);await Z(350);cl(mn[1],'no',true);await Z(450);cl(mn[2],'no',false);await Z(500);await pick(mn[2].children[1],.7);await Z(260);cl(mn[2],'no',true);cl(gw,'on',true);tg=()=>[W0*.62,H0*.42];await Z(1700)}
+   if(from<3){step(2);cl(gw,'on',false);chat.textContent='';say('Is the plugin open in Figma?','ln pl');view(ag);rest();await Z(700);await typ('Yes, it is open');await send();await Z(700);view(fi);cl(gw,'on',true);tg=()=>[W0*.62,H0*.42];await Z(1500);cl(gw,'ok',true);await Z(2200);away();await Z(850);cl(gw,'on',false);cl(gw,'ok',false)}
+   step(3);cl(fr,'off',true);await Z(650);chat.textContent='';view(ag);rest();cl(fr,'off',false);await Z(800);await typ('Translate it to Spanish');await send();await Z(700);view(fi);to(T1,1,.7,F()*.330);await Z(1000);await sq();card(1,1,1,1,1,1);aside(T1,.7);await Z(3800)}
+ }}catch(e){if(e!==0)throw e}}
+/* going back to a step, picking an agent, back to the top */
+pgs.slice(1).forEach((p,n)=>$$('.li button',p).forEach((b,i)=>b.onclick=()=>{if(calm)step(i);else{pause(false);scene(n+1,i)}}));
+let jump;let run=0;const go=(t,k=0)=>{const a=body.scrollTop,me=++run,t0=performance.now(),ms=Math.min(1200,850+Math.max(0,Math.abs(t-a)/innerHeight-1)*150);if(calm){body.scrollTop=t;return}body.classList.remove('snap');
+ const f=n=>{if(me!==run)return;const p=clamp((n-t0)/ms,0,1),e=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;body.scrollTop=a+(t-a)*e;if(p<1)requestAnimationFrame(f);else body.classList.toggle('snap',fits)};requestAnimationFrame(f)};
+for(const v of ['touchstart','keydown','pointerdown'])addEventListener(v,()=>{if(!body.classList.contains('snap')){run++;body.classList.toggle('snap',fits)}},{passive:true});
+const next=n=>{who=n;if(page===3&&!calm)scene(3);else jump=setTimeout(()=>go(tops[3]),700)};
+$$('.one').forEach(a=>a.addEventListener('click',()=>{first(0);next(a.textContent)}));$('#up').onclick=()=>{clearTimeout(jump);go(0)};
 
-    <h2 class="after"><span class="or">Or s</span><span class="or-off">S</span>end this to your agent directly</h2>
-    <div class="prompt"><span id="prompt">Install or update Grip from https://github.com/<wbr>spendolas/<wbr>grip/<wbr>releases/<wbr>latest</span><button class="copy" id="copy" type="button" aria-label="Copy prompt" title="Copy prompt"><svg id="ico-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg><svg id="ico-done" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></button></div>
-  </div>
+/* mouse wheel and trackpad: one scroll, one page. The trackpad's own glide after a swipe is ignored until it stops or a new swipe speeds it up */
+let goal=0,sum=0,seen=0,since=-1e4,speed=0;
+addEventListener('wheel',e=>{if(!fits||e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;e.preventDefault();
+ const d=e.deltaY*(e.deltaMode?30:1),n=e.timeStamp,dt=n-seen,v=Math.abs(d)/clamp(dt,8,240),fresh=dt>240,faster=v>speed*2+.6;seen=n;speed=fresh?v:speed*.7+v*.3;
+ if(fresh)sum=0;if(n-since<850||sum===null&&!faster)return;sum=(sum||0)+d;if(Math.abs(sum)<24)return;
+ const at=body.classList.contains('snap')?tops.reduce((b,t,i)=>Math.abs(t-body.scrollTop)<Math.abs(tops[b]-body.scrollTop)?i:b,0):goal;goal=clamp(at+Math.sign(sum),0,tops.length-1);sum=null;since=n;clearTimeout(jump);if(goal!==at)go(tops[goal])},{passive:false});
 
-  <div class="card plain">
-    <h2>What happens next</h2>
-    <ol class="thread">
-      <li>Your agent downloads the latest release, checks its checksum, and installs the bridge into <code>~/.grip</code> (Windows: <code>%USERPROFILE%\.grip</code>), together with its own copy of Node.js, so nothing else has to be installed on your machine. It asks whether the bridge should run in the background (recommended) or only on demand, registers Grip with your agent, and, if you use Claude, adds the Grip skill (a short tool guide) to <code>~/.claude/skills/grip</code>.</li>
-      <li>You add the plugin to Figma. Your agent opens the folder and copies the path for you. In Figma Desktop open any file, then <b>Plugins → Development → Import plugin from manifest…</b> and choose <code>manifest.json</code> from <code>~/.grip/figma-plugin</code> (paste the path with <b>⌘⇧G</b> on a Mac, or <b>Ctrl+L</b> on Windows). Then run <b>Plugins → Development → Grip</b>.</li>
-      <li>Tell your agent the plugin is running. Only then does it open a five minute pairing window, so nothing times out while you click around. The plugin pairs once and its strip turns green. (Updating an existing install keeps your pairing and your imported plugin: nothing to redo.)</li>
-      <li>Everything downloaded for the install is removed. The bridge, the plugin files and the skill stay, and the installer lists them.</li>
-    </ol>
-    <p class="note">No Node.js needed: Grip brings its own, checked against pinned hashes, into <code>~/.grip/runtime</code> (about 50 MB, downloaded once, kept current by updates). The plugin is imported from a manifest, which only Figma Desktop can do (macOS and Windows). Figma in the browser cannot run development plugins, and Figma has no Linux desktop app, so Linux is not supported.</p>
-  </div>
-
-</div>
-
-<script>
-  var PROMPT = document.getElementById('prompt').textContent.trim();
-  var q = encodeURIComponent(PROMPT);
-  // One entry per agent we cater for: its buttons (deep links) and the "nothing happened" hint.
-  var AGENTS = {
-    claude: {
-      label: 'Claude',
-      ctas: [
-        { title: 'Open in Claude desktop app', sub: 'Opens with the prompt filled in', href: 'claude://code/new?q=' + q }
-      ],
-      note: 'Nothing happened when you clicked? The button needs the Claude desktop app installed. Otherwise, paste the prompt into any agent that can run shell commands.'
-    },
-    cursor: {
-      label: 'Cursor',
-      ctas: [
-        { title: 'Open in Cursor', sub: 'Opens with the prompt filled in', href: 'cursor://anysphere.cursor-deeplink/prompt?text=' + q }
-      ],
-      note: 'Nothing happened when you clicked? The button needs Cursor installed. Otherwise, paste the prompt into any agent that can run shell commands.'
-    },
-    codex: {
-      label: 'Codex',
-      ctas: [
-        { title: 'Open in Codex app', sub: 'Opens with the prompt filled in', href: 'codex://new?prompt=' + q }
-      ],
-      note: 'Nothing happened when you clicked? The button needs the Codex app installed. Otherwise, paste the prompt into any agent that can run shell commands.'
-    }
-  };
-  var order = ['claude', 'cursor', 'codex'];
-  var sw = document.getElementById('switch'), cta = document.getElementById('cta'), note = document.getElementById('note');
-  function pick(key) {
-    var a = AGENTS[key]; if (!a) { key = 'claude'; a = AGENTS.claude; }
-    Array.prototype.forEach.call(sw.children, function (el) { el.setAttribute('aria-checked', el.dataset.key === key ? 'true' : 'false'); });
-    cta.innerHTML = '';
-    a.ctas.forEach(function (c, i) {
-      var el = document.createElement('a');
-      el.className = 'btn' + (i === 0 ? ' primary' : '');
-      el.href = c.href;
-      var span = document.createElement('span'); span.textContent = c.title;
-      var small = document.createElement('small'); small.textContent = c.sub;
-      span.appendChild(small); el.appendChild(span); cta.appendChild(el);
-    });
-    Array.prototype.forEach.call(note.children, function (el) { el.classList.toggle('off', el.dataset.key !== key); });
-    try { localStorage.setItem('grip-agent', key); } catch (e) {}
-  }
-  // All three notes sit in the same grid cell, so the card is always as tall as the tallest one
-  // and switching agents never makes the page jump.
-  order.forEach(function (key) {
-    var n = document.createElement('p'); n.className = 'note off'; n.dataset.key = key; n.innerHTML = AGENTS[key].note; note.appendChild(n);
-  });
-  order.forEach(function (key) {
-    var b = document.createElement('button');
-    b.type = 'button'; b.className = 'opt'; b.setAttribute('role', 'radio'); b.dataset.key = key; b.textContent = AGENTS[key].label;
-    b.addEventListener('click', function () { pick(key); });
-    sw.appendChild(b);
-  });
-  var saved = 'claude'; try { saved = localStorage.getItem('grip-agent') || 'claude'; } catch (e) {}
-  pick(saved);
-  document.getElementById('copy').addEventListener('click', function () {
-    var copyIco = document.getElementById('ico-copy'), doneIco = document.getElementById('ico-done');
-    function done(ok) {
-      if (!ok) { var r = document.createRange(); r.selectNodeContents(document.getElementById('prompt')); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); return; }
-      copyIco.style.display = 'none'; doneIco.style.display = '';
-      setTimeout(function () { copyIco.style.display = ''; doneIco.style.display = 'none'; }, 1600);
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(PROMPT).then(function () { done(true); }, function () { done(false); });
-    } else { done(false); }
-  });
-</script>
-</body>
-</html>
+/* with reduced motion on a large screen every point is open */
+const open=()=>calm&&matchMedia('(min-height:741px) and (min-aspect-ratio:1/1)').matches;if(open())$$('.li button').forEach(b=>b.setAttribute('aria-expanded',true));
+body.focus({preventScroll:true});new ResizeObserver(()=>measure()).observe($('#end .lt'));document.fonts.ready.then(()=>{measure();
+ if(calm){document.documentElement.classList.add('still');measure();scene=n=>{clear();cl(win,'slim',n>0);inFile(n>1);price=n>1?199:240;card(n>0,n>0,n>1,0,n>1,n>1);if(n===3){chat.textContent='';view(fi);cl(gw,'on',true);cl(gw,'ok',true);tg=()=>[W0*.62,H0*.42];[...L,cv].forEach(e=>cl(e,'ok',true))}else{view(fi);[...L,...st,cv].forEach(e=>cl(e,'ok',true));hold();if(!n){ask.textContent=JOB[2];cl(ask,'no',false)}}place();[X,Y]=tg();VX=VY=0}}
+ place();scene(page);[X,Y]=tg();if(!calm)Y=-60;requestAnimationFrame(tick)});
+}</script></body></html>
