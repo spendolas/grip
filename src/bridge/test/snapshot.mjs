@@ -150,6 +150,39 @@ function connect(fileKey, caps) {
   return p;
 }
 const wait = async (cond, what) => { for (let i = 0; i < 300; i++) { if (cond()) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error('timed out: ' + what); };
+// all visible fills, and what is not shown at all
+{
+  const f = (type, extra = {}) => ({ type, visible: true, opacity: 1, ...extra });
+  const box = (id, fills, extra = {}) => ({ id, name: id, type: 'RECTANGLE', visible: true, opacity: 1, fills, ...extra });
+  const tree = { id: 'r', name: 'r', type: 'FRAME', visible: true, opacity: 1, fills: [], children: [
+    box('one', [f('SOLID', { hex: '#AA0000' })]),
+    box('zero', [f('SOLID', { hex: '#AA0000', opacity: 0 })]),
+    box('off', [f('SOLID', { hex: '#AA0000', visible: false })]),
+    box('stack', [f('SOLID', { hex: '#aa0000' }), f('IMAGE'), f('GRADIENT_LINEAR', { stops: [{ opacity: 0 }, { opacity: 1 }] })]),
+    box('clear', [f('GRADIENT_RADIAL', { stops: [{ opacity: 0 }, { opacity: 0 }] })]),
+    box('mix', 'mixed'),
+    { id: 'gone', name: 'gone', type: 'FRAME', visible: true, opacity: 0, fills: [], children: [box('inside', [f('IMAGE')])] },
+  ] };
+  const s = buildSnap('f', 'r', 'standard', tree, 1);
+  const ids = (where) => runQuery(s, { where, select: ['id'] }).body.rows.map((x) => x.id);
+  const fills = Object.fromEntries(runQuery(s, { select: ['id', 'fill'] }).body.rows.map((x) => [x.id, x.fill]));
+  assert.deepStrictEqual([fills.one, fills.zero, fills.off, fills.stack, fills.clear, fills.mix], ['#aa0000', undefined, undefined, ['#aa0000', 'IMAGE', 'GRADIENT_LINEAR'], undefined, 'mixed']);
+  assert.deepStrictEqual(ids({ fill: '#AA0000' }), ['one', 'stack'], 'a 0% fill does not match');
+  assert.deepStrictEqual(ids({ fill: 'image' }), ['stack', 'inside']);
+  assert.deepStrictEqual(ids({ fill: 'GRADIENT' }), ['stack']);
+  assert.deepStrictEqual(ids({ fill: 'mixed' }), ['mix']);
+  assert.deepStrictEqual(ids({ shown: false }), ['gone', 'inside'], 'an ancestor counts');
+  assert.deepStrictEqual(ids({ fill: 'IMAGE', shown: true }), ['stack']);
+  const g = runQuery(s, { where: { type: 'RECTANGLE' }, groupBy: 'fill' });
+  assert.deepStrictEqual(Object.fromEntries(g.body.rows.map((x) => [x.key, x.count])), { '#aa0000': 2, '(none)': 3, IMAGE: 2, GRADIENT_LINEAR: 1, mixed: 1 });
+  assert.ok(g.notes.some((n) => /several fills/.test(n)), JSON.stringify(g.notes));
+  const e = runQuery(s, { where: { eq: { shown: true } }, count: true });
+  assert.deepStrictEqual([e.body.count, e.notes], [7, []], 'a derived field is not reported as missing');
+  // the plugin's own mark reaches layers above the snapshot
+  const below = buildSnap('f', 'x', 'lean', { id: 'x', name: 'x', type: 'FRAME', visible: true, notShown: { why: 'hidden', by: '9:9' }, children: [{ id: 'y', name: 'y', type: 'TEXT', visible: true }] }, 1);
+  assert.strictEqual(runQuery(below, { where: { shown: false }, count: true }).body.count, 2);
+}
+
 const mkMcp = (key) => ({ id: 'mcp-' + key, activeFileId: null, bind: { key }, subscriptions: { selection: false, document: false, currentPage: false }, rateBucket: { tokens: 1e9, lastRefillMs: Date.now() }, toolScopeSpec: null, updateNoticeSent: true });
 
 const A = connect('kA', ['nodeBudget', 'serialMutations', 'docDelta']);

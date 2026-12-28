@@ -181,7 +181,7 @@ export function buildSnap(fileId: string, nodeId: string, detail: Detail, tree: 
 
 // ---------- query engine (data only, no code) ----------
 
-const WHERE_KEYS = ['type', 'name', 'text', 'fill', 'fontSize', 'fontFamily', 'fontWeight', 'width', 'height', 'layoutMode', 'hasStyle', 'visible', 'within', 'component', 'depth', 'eq'] as const;
+const WHERE_KEYS = ['type', 'name', 'text', 'fill', 'fontSize', 'fontFamily', 'fontWeight', 'width', 'height', 'layoutMode', 'hasStyle', 'visible', 'shown', 'within', 'component', 'depth', 'eq'] as const;
 
 export interface QueryArgs {
   where?: Record<string, unknown>;
@@ -227,10 +227,27 @@ function inRange(v: unknown, r: unknown): boolean {
   return false;
 }
 
-function firstSolidHex(n: any): string | undefined {
-  if (!Array.isArray(n.fills)) return undefined;
-  for (const f of n.fills) if (f && f.type === 'SOLID' && f.visible !== false && typeof f.hex === 'string') return f.hex.toLowerCase();
-  return undefined;
+// Every fill that draws something, bottom first: '#rrggbb' for a solid, else the paint type (IMAGE, GRADIENT_LINEAR ...).
+function visibleFills(n: any): string[] {
+  if (n.fills === 'mixed') return ['mixed'];
+  if (!Array.isArray(n.fills)) return [];
+  const out: string[] = [];
+  for (const f of n.fills) {
+    if (!f || f.visible === false || f.opacity === 0 || f.notShown) continue;
+    if (Array.isArray(f.stops) && f.stops.length && f.stops.every((s: any) => s?.opacity === 0)) continue;
+    out.push(f.type === 'SOLID' && typeof f.hex === 'string' ? f.hex.toLowerCase() : String(f.type));
+  }
+  return out;
+}
+
+// Can this layer be seen: not hidden or fully transparent, by itself or through an ancestor. The plugin's
+// `notShown` also knows ancestors above the snapshot; older plugins send only the layer's own flags.
+function isShown(flat: Flat[], i: number): boolean {
+  for (let k = i; k >= 0; k = flat[k].parent) {
+    const n = flat[k].n;
+    if (n.notShown || n.visible === false || n.opacity === 0) return false;
+  }
+  return true;
 }
 
 function pathOf(flat: Flat[], i: number): string {
@@ -239,11 +256,15 @@ function pathOf(flat: Flat[], i: number): string {
   return names.reverse().join(' / ');
 }
 
+// Derived fields and the read field each one needs, so asking for them is never reported as "missing".
+const DERIVED: Record<string, string | undefined> = { fill: 'fills', text: 'characters', path: undefined, parentId: undefined, depth: undefined, childCount: undefined, shown: undefined };
+
 // Value of a field for a node: top-level serialized fields plus a few derived ones.
 function fieldOf(flat: Flat[], i: number, field: string): unknown {
   const n = flat[i].n;
   switch (field) {
-    case 'fill': return firstSolidHex(n);
+    case 'fill': { const f = visibleFills(n); return f.length > 1 ? f : f[0]; }
+    case 'shown': return isShown(flat, i);
     case 'path': return pathOf(flat, i);
     case 'parentId': return flat[i].parent >= 0 ? flat[flat[i].parent].n.id : undefined;
     case 'depth': return flat[i].depth;
@@ -276,7 +297,11 @@ function compileWhere(snap: Snap, where: Record<string, unknown>): { test: (i: n
   if (w.type !== undefined) { const t = ([] as string[]).concat(w.type).map(String); preds.push((i) => t.includes(flat[i].n.type)); }
   if (w.name !== undefined) { const p = String(w.name); preds.push((i) => globMatch(p, String(flat[i].n.name ?? ''))); }
   if (w.text !== undefined) { const p = String(w.text); needs.push('characters'); preds.push((i) => typeof flat[i].n.characters === 'string' && globMatch(p, flat[i].n.characters)); }
-  if (w.fill !== undefined) { const h = String(w.fill).toLowerCase(); needs.push('fills'); preds.push((i) => firstSolidHex(flat[i].n) === h || (Array.isArray(flat[i].n.fills) && flat[i].n.fills.some((f: any) => f && f.type === 'SOLID' && f.visible !== false && String(f.hex).toLowerCase() === h))); }
+  if (w.fill !== undefined) {
+    const want = String(w.fill).toLowerCase();
+    needs.push('fills');
+    preds.push((i) => visibleFills(flat[i].n).some((f) => { const k = f.toLowerCase(); return k === want || (want === 'gradient' && k.startsWith('gradient_')); }));
+  }
   if (w.fontSize !== undefined) { needs.push('fontSize'); preds.push((i) => inRange(flat[i].n.fontSize, w.fontSize)); }
   if (w.fontFamily !== undefined) { const f = String(w.fontFamily).toLowerCase(); needs.push('fontName'); preds.push((i) => String(flat[i].n.fontFamily ?? flat[i].n.fontName?.family ?? '').toLowerCase() === f); }
   if (w.fontWeight !== undefined) { const f = String(w.fontWeight).toLowerCase(); needs.push('fontName'); preds.push((i) => String(flat[i].n.fontWeight ?? flat[i].n.fontName?.style ?? '').toLowerCase() === f); }
@@ -293,6 +318,7 @@ function compileWhere(snap: Snap, where: Record<string, unknown>): { test: (i: n
     });
   }
   if (w.visible !== undefined) { const v = !!w.visible; preds.push((i) => (flat[i].n.visible !== false) === v); }
+  if (w.shown !== undefined) { const v = !!w.shown; preds.push((i) => isShown(flat, i) === v); }
   if (w.component !== undefined) { const p = String(w.component); needs.push('componentName'); preds.push((i) => typeof flat[i].n.componentName === 'string' && globMatch(p, flat[i].n.componentName)); }
   if (w.depth !== undefined) preds.push((i) => inRange(flat[i].depth, w.depth));
   if (w.within !== undefined) {
@@ -303,7 +329,8 @@ function compileWhere(snap: Snap, where: Record<string, unknown>): { test: (i: n
   if (w.eq !== undefined) {
     if (!w.eq || typeof w.eq !== 'object' || Array.isArray(w.eq)) throw new QueryError('snapshot: where.eq must be an object {field: value}.');
     for (const [f, v] of Object.entries(w.eq as Record<string, unknown>)) {
-      needs.push(f);
+      const need = f in DERIVED ? DERIVED[f] : f;
+      if (need) needs.push(need);
       preds.push((i) => { const x = fieldOf(flat, i, f); return x === v || (typeof x === 'object' && x !== null && JSON.stringify(x) === JSON.stringify(v)); });
     }
   }
@@ -346,11 +373,17 @@ export function runQuery(snap: Snap, a: QueryArgs): QueryResult {
 
   if (a.groupBy) {
     const groups = new Map<string, number[]>();
+    let several = 0;
     for (const i of hits) {
-      const k = asKey(fieldOf(flat, i, a.groupBy));
-      const g = groups.get(k);
-      if (g) g.push(i); else groups.set(k, [i]);
+      // A layer with several fills belongs to each of them.
+      const fills = a.groupBy === 'fill' ? [...new Set(visibleFills(flat[i].n))] : [];
+      if (fills.length > 1) several++;
+      for (const k of fills.length ? fills : [asKey(fieldOf(flat, i, a.groupBy))]) {
+        const g = groups.get(k);
+        if (g) g.push(i); else groups.set(k, [i]);
+      }
     }
+    if (several) notes.push(`${several} layer(s) have several fills and are counted under each, so the counts add up to more than matches.`);
     let rows = [...groups.entries()].map(([key, idxs]) => ({
       key, count: idxs.length, sampleIds: idxs.slice(0, 3).map((i) => flat[i].n.id),
       ...(a.stat ? { stat: stats(idxs, a.stat) } : {}),

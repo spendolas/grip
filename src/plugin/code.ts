@@ -354,6 +354,15 @@ function colorObj(c: ParsedColor, withAlpha: boolean): any {
   return o;
 }
 
+// A fill or stroke that draws nothing: switched off, 0% opaque, or a gradient whose stops are all clear.
+function paintNotShown(paint: Paint): 'hidden' | 'transparent' | undefined {
+  if (paint.visible === false) return 'hidden';
+  if (paint.opacity === 0) return 'transparent';
+  const stops = (paint as any).gradientStops;
+  if (Array.isArray(stops) && stops.length && stops.every((s: any) => s.color?.a === 0)) return 'transparent';
+  return undefined;
+}
+
 function serializePaint(paint: Paint): any {
   const base: any = {
     type: paint.type,
@@ -398,6 +407,8 @@ function serializePaint(paint: Paint): any {
       base[key] = serializeEffectValue((paint as any)[key]);
     }
   }
+  const off = paintNotShown(paint);
+  if (off) base.notShown = off;
   return base;
 }
 
@@ -565,6 +576,67 @@ interface SerializeOpts {
   // `bytes` / `stubBytes` (only on reads the bridge sent a cap for): the serialized size this
   // call may still spend on full nodes, and on collapsed stubs once that is gone.
   budget?: { remaining: number; bytes?: number; stubBytes?: number; cutBySize?: boolean };
+  // What keeps this node's whole branch from showing, handed down the walk. undefined = not looked up yet.
+  above?: NotShown | null;
+}
+
+// Why a layer cannot be seen. `by`: the ancestor that causes it (absent: the layer itself). `alsoBy`: an
+// ancestor hides it too. `state`: what decides it, so it is part of a component's states and may show
+// elsewhere; absent means simply hidden.
+interface NotShown { why: 'hidden' | 'transparent'; by?: string; alsoBy?: string; state?: string }
+
+function notShownState(node: any, field: 'visible' | 'opacity'): string | undefined {
+  try {
+    const prop = field === 'visible' ? node.componentPropertyReferences?.visible : undefined;
+    if (prop) return `component property ${prop}`;
+  } catch { /* not part of a component */ }
+  try {
+    const v = node.boundVariables?.[field];
+    if (v) return `variable ${v.id}`;
+  } catch { /* no variables here */ }
+  try {
+    // Inside a variant (or an instance of one) another variant may show it, unless it was hidden by hand on
+    // an instance.
+    let variant = false;
+    for (let p = node.parent; p && p.type !== 'PAGE'; p = p.parent) {
+      if (p.type === 'INSTANCE') {
+        if ((p.overrides ?? []).some((o: any) => o.id === node.id && o.overriddenFields.includes(field))) return undefined;
+        if (p.variantProperties) variant = true;
+      } else if (p.type === 'COMPONENT' && p.parent?.type === 'COMPONENT_SET') variant = true;
+    }
+    if (variant) return 'variant';
+  } catch { /* unreadable: say only that it is hidden */ }
+  return undefined;
+}
+
+function ownNotShown(node: any): NotShown | undefined {
+  const field = node.visible === false ? 'visible' : node.opacity === 0 ? 'opacity' : undefined;
+  if (!field) return undefined;
+  const state = notShownState(node, field);
+  return { why: field === 'visible' ? 'hidden' : 'transparent', ...(state ? { state } : {}) };
+}
+
+// What `node` passes on to its children: the outermost cause wins, it is the one to change first.
+function notShownBelow(node: any, above: NotShown | null): NotShown | null {
+  if (above) return above;
+  const own = ownNotShown(node);
+  if (own) return { ...own, by: node.id };
+  if (node.type === 'SECTION' && node.sectionContentsHidden === true) return { why: 'hidden', by: node.id };
+  return null;
+}
+
+function notShownAbove(node: BaseNode): NotShown | null {
+  const chain: BaseNode[] = [];
+  for (let p = node.parent; p && p.type !== 'PAGE' && p.type !== 'DOCUMENT'; p = p.parent) chain.push(p);
+  let above: NotShown | null = null;
+  for (const p of chain.reverse()) above = notShownBelow(p, above);
+  return above;
+}
+
+function notShownMark(node: BaseNode, above: NotShown | null): NotShown | undefined {
+  const own = ownNotShown(node);
+  if (own && above) return { ...own, alsoBy: above.by };
+  return own ?? above ?? undefined;
 }
 
 // Default ceilings for node-level reads when the caller doesn't override.
@@ -575,7 +647,7 @@ const DEFAULT_READ_NODE_BUDGET = 3000;
 // `detail` presets for node reads: named `properties` whitelists. 'full' (the default) is no
 // whitelist. A read costs one Figma property read per field per node (10 to 100 us each), so a
 // lean read is about 10x faster and 17x smaller than a full one (standard: 1.5x, half the size; measured on a 380-node frame). An explicit `properties` list wins.
-const DETAIL_LEAN = ['visible', 'locked'];
+const DETAIL_LEAN = ['visible', 'locked', 'connectorStart', 'connectorEnd'];
 const DETAIL_STANDARD = [
   ...DETAIL_LEAN,
   'x', 'y', 'width', 'height', 'rotation', 'opacity', 'blendMode', 'clipsContent', 'isMask',
@@ -668,6 +740,10 @@ async function serializeNode(
     type: node.type,
   };
   const sn = node as any;
+  // Never filtered out: a lean read that lists a layer nobody can see must say so.
+  const above = opts.above === undefined ? notShownAbove(node) : opts.above;
+  const mark = notShownMark(node, above);
+  if (mark) out.notShown = mark;
 
   // Identity / parent
   if (opts.includeParent && node.parent) {
@@ -871,7 +947,8 @@ async function serializeNode(
     }
   }
   if (node.type === 'CONNECTOR') {
-    for (const k of ['connectorStartStrokeCap', 'connectorEndStrokeCap']) {
+    // connectorStart / connectorEnd: {endpointNodeId, magnet} on a layer, {position} on the empty canvas.
+    for (const k of ['connectorStart', 'connectorEnd', 'connectorStartStrokeCap', 'connectorEndStrokeCap']) {
       maybe(out, opts, k, () => { try { return sn[k]; } catch { return undefined; } });
     }
     maybe(out, opts, 'textBackground', () => {
@@ -993,12 +1070,11 @@ async function serializeNode(
   // Children
   if (hasChildren(node) && (opts.includeChildren !== false)) {
     const kids = node.children;
-    const stub = (c: BaseNode) => ({
-      id: c.id,
-      name: c.name,
-      type: c.type,
-      childCount: hasChildren(c) ? c.children.length : 0,
-    });
+    const below = notShownBelow(node, above);
+    const stub = (c: BaseNode) => {
+      const off = notShownMark(c, below);
+      return { id: c.id, name: c.name, type: c.type, ...(off ? { notShown: off } : {}), childCount: hasChildren(c) ? c.children.length : 0 };
+    };
     // Stubs draw on their own small pool once the byte budget is gone, so a frame with
     // thousands of children cannot overflow the cap with stubs alone; the rest are counted.
     const pushStub = (list: any[], c: BaseNode) => {
@@ -1006,7 +1082,9 @@ async function serializeNode(
         bud.stubBytes -= 90;
         if (bud.stubBytes < 0) { out.omittedChildren = (out.omittedChildren || 0) + 1; return; }
       }
-      list.push(stub(c));
+      const s: any = stub(c);
+      if (s.notShown && bud && bud.stubBytes !== undefined) bud.stubBytes -= 70;
+      list.push(s);
     };
     // Collapse to stubs at max depth OR when the node/byte budget is spent.
     const budgetSpent = spent();
@@ -1016,7 +1094,7 @@ async function serializeNode(
       if (kids.length) out.truncated = true;
       if (budgetSpent && bud && bud.bytes !== undefined && bud.bytes <= 0 && kids.length) { out.truncatedReason = 'size'; bud.cutBySize = true; }
     } else {
-      const childOpts: SerializeOpts = { ...opts, depth: opts.depth + 1, includeParent: false };
+      const childOpts: SerializeOpts = { ...opts, depth: opts.depth + 1, includeParent: false, above: below };
       const out2: any[] = [];
       for (const c of kids) {
         if (opts.budget) {
@@ -5041,7 +5119,8 @@ function paintsFromInput(rawInput: any): Paint[] {
     }
     // Fully-shaped paint of any other type (SHADER, VIDEO, …). Rehydrate so a
     // read-back paint (nested {hex,opacity} colors / alias shapes) writes back.
-    return rehydrateValue(p) as Paint;
+    const { notShown: _mark, ...paint } = p;   // the mark is ours, not Figma's
+    return rehydrateValue(paint) as Paint;
   });
 }
 
