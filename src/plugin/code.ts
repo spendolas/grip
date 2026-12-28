@@ -5177,8 +5177,7 @@ function removeMade(made: SceneNode[]): string {
     if (n.removed || keep.has(n.id)) continue;
     try { n.remove(); } catch { stuck.push(n.id); }
   }
-  const count = `${made.length} layer${made.length === 1 ? '' : 's'}`;
-  if (!keep.size && !stuck.length) return `. Nothing was left behind${made.length ? `: the ${count} this call had made were removed` : ''}.`;
+  if (!keep.size && !stuck.length) return `. Nothing was left behind${made.length ? `: ${made.length === 1 ? 'the 1 layer this call had made was' : `the ${made.length} layers this call had made were`} removed` : ''}.`;
   return '. The layers this call had made were removed, except'
     + (keep.size ? ` ${[...keep].join(', ')}, because someone else put a layer inside` : '')
     + (keep.size && stuck.length ? ', and' : '')

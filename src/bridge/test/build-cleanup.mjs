@@ -25,7 +25,7 @@ const fails = async (f, params) => { try { await f.call('create_tree', params); 
 { // at the first layer: before it exists, and after
   const f = setup();
   assert.match(await fails(f, { spec: { type: 'NOPE' } }), /^Unsupported create type: NOPE.*Nothing was left behind/);
-  assert.match(await fails(f, { spec: BAD }), /Nothing was left behind.*1 layer\b/);
+  assert.match(await fails(f, { spec: BAD }), /Nothing was left behind: the 1 layer this call had made was removed\.$/);
   assert.match(await fails(f, { spec: { type: 'RECTANGLE', children: [rect('a')] } }), /^RECTANGLE cannot contain children/);
   assert.deepStrictEqual(names(f.page), []);
 }
