@@ -37,7 +37,7 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | SVG, boolean, flatten | `create_node_from_svg`, `boolean_operation`, `flatten_nodes` | `vector` |
 | List pages | `list_pages` | `read` |
 | Audit a page or subtree | `get_audit` | |
-| Read annotations or measurements | `get_annotations`, `measurement {op:'list'}` | `devmode` |
+| Read annotations; read or draw measurements | `get_annotations`, `measurement {op:'list'}` / `{op:'add'}` | `devmode` |
 | See a layer, or export it | `export_node` | |
 
 Exact parameter names matter: `target` for `set_active_file`, `code` for `run_script`, `nodeId` (not `node_id`), `parentId` for `move_node`. Numbers and booleans are not strings.
@@ -68,7 +68,7 @@ When the whole task is finished and it changed how something looks, export the f
 
 ## When Figma says no
 
-Grip can only do what Figma allows a plugin to do. Some things need edit access, a certain plan, or Dev Mode: measurements, for example, can be read but not added or changed from the design editor. When Figma refuses, tell the user that the limit is Figma's and what they can do by hand. Do not look for a way around it.
+Grip can only do what Figma allows a plugin to do. Some things need edit access or a certain plan: more variable modes, for example. When Figma refuses, tell the user that the limit is Figma's and what they can do by hand. Do not look for a way around it.
 
 ## When run_script IS right
 

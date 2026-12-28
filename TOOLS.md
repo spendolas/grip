@@ -570,11 +570,15 @@ Merged: manage Dev Mode annotation categories, dispatched on `op`.
 - `op: 'list'` — `{ op }` → all categories in the file.
 
 ### `measurement`
-Merged: read measurements, dispatched on `op`.
+Merged: add, change, delete and read measurements, dispatched on `op`.
+- `op: 'add'` — `{ op, startNodeId, endNodeId, startSide?, endSide?, offset?, freeText? }` → the new measurement. Sides: `'TOP'|'RIGHT'|'BOTTOM'|'LEFT'` (default `'TOP'`), both on the same axis; both layers on the same page. `offset`: `{ type: 'INNER', relative }` or `{ type: 'OUTER', fixed }`.
+- `op: 'edit'` — `{ op, measurementId, offset?, freeText? }` → the measurement as it is now. Fields left out stay.
+- `op: 'delete'` — `{ op, measurementId }` → `{ success: true }`.
+- `edit` and `delete` find measurements on the current page only.
 - `op: 'list'` — `{ op }` → every measurement on the current page.
 - `op: 'for_node'` — `{ op, nodeId }` → the measurements that start or end at that layer.
-- Both return `[{ id, start: { nodeId, nodeName, side }, end: { nodeId, nodeName, side }, offset, freeText }]`.
-- `op: 'add' | 'edit' | 'delete'` fail with `measurement_needs_dev_mode`. Figma lets a plugin change measurements only in Dev Mode, and Grip runs in the design editor. The limit is Figma's: add, move or delete a measurement by hand in Dev Mode.
+- A measurement is `{ id, start: { nodeId, nodeName, side }, end: { nodeId, nodeName, side }, offset, freeText }`; `list` and `for_node` return a list of them.
+- If Figma refuses a call, the error is Figma's own reason.
 - FigJam files have no measurements (`measurements_unavailable`).
 
 ### `set_file_thumbnail`

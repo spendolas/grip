@@ -11,7 +11,7 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 - **Hidden layers are marked, never left out.** Every read says when a layer is hidden or fully transparent, by itself or because of a layer above it. It also says when a component property, a variable or a variant decides that, so the layer is part of the component's states. Fills and strokes that draw nothing are marked too.
 - `snapshot` reports all visible fills of a layer, gradients and images included, and no longer counts a 0% fill. `where:{shown:true}` keeps only the layers that can be seen.
 - FigJam connectors say which layers they start and end on.
-- Reading measurements works. Figma lets a plugin add, change or delete them only in Dev Mode, where Grip does not run, and the tool now says so.
+- Measurements work: your agent can read, add, change and delete them. Before, every one of these calls failed.
 - `search_nodes` and `find_with_criteria` find sections. `set_active_file` also understands `file` and `fileKey`.
 - `grip_capabilities {need}` knows more everyday requests: design a screen, check my work, rename layers, add icons, read annotations.
 - Every tool says whether it only reads, and whether it can delete or overwrite something, so your agent's app can decide when to ask you.

@@ -78,7 +78,7 @@ export const RECIPES: Recipe[] = [
     hint: 'FigJam files only: create_sticky (items for a batch of up to 200), create_connector, create_shape_with_text, create_table and table_op {op}.' },
   { id: 'devmode', words: ['annotation', 'measurement', 'dev mode', 'handoff', 'hand-off', 'prototype', 'reaction', 'deep link', 'link to'],
     tools: ['set_annotation', 'annotation_category', 'measurement', 'dev_resource', 'set_reactions', 'get_deep_link'],
-    hint: 'set_annotation, annotation_category {op}, dev_resource {op} for hand-off; get_annotations and measurement {op: list|for_node} read (Figma lets a plugin change measurements in Dev Mode only); set_reactions for prototype links; get_deep_link returns a figma.com URL for a node.' },
+    hint: 'set_annotation, annotation_category {op}, dev_resource {op} for hand-off; get_annotations reads them; measurement {op: add|edit|delete|list|for_node} draws and reads measurements; set_reactions for prototype links; get_deep_link returns a figma.com URL for a node.' },
   { id: 'undo', words: ['undo', 'history', 'revert', 'version'],
     tools: ['commit_undo', 'trigger_undo', 'save_version'],
     hint: 'Each write is one undo step. commit_undo closes a step, trigger_undo undoes the last one (it may be another agent\'s or the user\'s), save_version saves a named version.' },

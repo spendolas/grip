@@ -239,7 +239,6 @@ CHANGELOG.md      what changed in each release (also the release notes)
 Grip works through a Figma plugin, so it can do what Figma lets a plugin do, and nothing more. No tool can go around that. When Figma refuses something, Grip says so and your agent should tell you what you can do by hand.
 
 - **Your access counts.** Grip changes a file only if you can edit it yourself. Your seat, your plan and the file's sharing settings apply to Grip exactly as they apply to you, for example for the number of variable modes.
-- **Dev Mode.** Grip runs in the design editor. It can read measurements, but Figma lets a plugin add, change or delete them only in Dev Mode.
 - **The file has to be open** in Figma Desktop with the Grip plugin running. Grip cannot open a file for you.
 - **Not available to plugins at all:** comments, and publishing a library.
 - **Figma does one thing at a time.** A very long step can make Figma pause, and Figma has no way to stop a step that has started. Grip splits long work where it can.

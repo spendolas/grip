@@ -3122,15 +3122,27 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       await sn.editDevResourceAsync(String(params.currentUrl), { name: params.name, url: params.url });
       return { success: true };
     }
-    case 'add_measurement':
+    // Figma's docs say these three work only in Dev Mode; the design editor accepts them too (tried on a free and
+    // a paid plan). So ask Figma, and let its own message through if it refuses.
+    case 'add_measurement': {
+      const start = await getNode(params.startNodeId) as SceneNode;
+      const end = await getNode(params.endNodeId) as SceneNode;
+      const page = measurable(pageOf(start) ?? figma.currentPage);
+      return measurementData(page.addMeasurement(
+        { node: start, side: params.startSide ?? 'TOP' },
+        { node: end, side: params.endSide ?? 'TOP' },
+        measurementOptions(params)));
+    }
     case 'edit_measurement':
+      return measurementData(measurable(figma.currentPage).editMeasurement(String(params.measurementId), measurementOptions(params)));
     case 'delete_measurement':
-      throw new Error("measurement_needs_dev_mode: Figma lets a plugin add, edit or delete measurements only in Dev Mode, and Grip runs in the design editor. The limit is Figma's, so no Grip tool can do it. Reading them works: measurement {op:'list'} or {op:'for_node', nodeId}. To change one, the user does it by hand in Dev Mode.");
+      measurable(figma.currentPage).deleteMeasurement(String(params.measurementId));
+      return { success: true };
     case 'get_measurements':
-      return measurementsOf(figma.currentPage, (p) => p.getMeasurements());
+      return measurable(figma.currentPage).getMeasurements().map(measurementData);
     case 'get_measurements_for_node': {
       const n = await getNode(params.nodeId);
-      return measurementsOf(pageOf(n) ?? figma.currentPage, (p) => p.getMeasurementsForNode(n as SceneNode));
+      return measurable(pageOf(n) ?? figma.currentPage).getMeasurementsForNode(n as SceneNode).map(measurementData);
     }
     case 'add_annotation_category': {
       const c = await (figma as any).annotations.addAnnotationCategoryAsync({
@@ -4512,10 +4524,20 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 // Measurements as plain data: Figma's objects hold live nodes, which cannot be sent to the bridge.
-function measurementsOf(page: PageNode, read: (p: PageNode) => Measurement[]) {
-  if (typeof page.getMeasurements !== 'function') throw new Error('measurements_unavailable: this Figma editor has no measurements (they exist in design files only).');
+function measurementData(m: Measurement) {
   const end = (e: Measurement['start']) => ({ nodeId: e.node.id, nodeName: e.node.name, side: e.side });
-  return read(page).map((m) => ({ id: m.id, start: end(m.start), end: end(m.end), offset: m.offset, freeText: m.freeText }));
+  return { id: m.id, start: end(m.start), end: end(m.end), offset: m.offset, freeText: m.freeText };
+}
+
+// FigJam pages answer a read with an empty list and have no function to add one.
+function measurable(page: PageNode): PageNode {
+  if (typeof page.addMeasurement !== 'function') throw new Error('measurements_unavailable: this Figma editor has no measurements (they exist in design files only).');
+  return page;
+}
+
+function measurementOptions(params: any): { offset?: MeasurementOffset; freeText?: string } {
+  const offset = coerce<MeasurementOffset | undefined>(params.offset);
+  return { ...(offset !== undefined ? { offset } : {}), ...(params.freeText !== undefined ? { freeText: String(params.freeText) } : {}) };
 }
 
 function pageOf(n: BaseNode | null): PageNode | null {
