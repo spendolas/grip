@@ -78,7 +78,7 @@ export const RECIPES: Recipe[] = [
     hint: 'FigJam files only: create_sticky (items for a batch of up to 200), create_connector, create_shape_with_text, create_table and table_op {op}.' },
   { id: 'devmode', words: ['annotation', 'measurement', 'dev mode', 'handoff', 'hand-off', 'prototype', 'reaction', 'deep link', 'link to'],
     tools: ['set_annotation', 'annotation_category', 'measurement', 'dev_resource', 'set_reactions', 'get_deep_link'],
-    hint: 'set_annotation, annotation_category {op}, measurement {op}, dev_resource {op} for hand-off; set_reactions for prototype links; get_deep_link returns a figma.com URL for a node.' },
+    hint: 'set_annotation, annotation_category {op}, dev_resource {op} for hand-off; get_annotations and measurement {op: list|for_node} read (Figma lets a plugin change measurements in Dev Mode only); set_reactions for prototype links; get_deep_link returns a figma.com URL for a node.' },
   { id: 'undo', words: ['undo', 'history', 'revert', 'version'],
     tools: ['commit_undo', 'trigger_undo', 'save_version'],
     hint: 'Each write is one undo step. commit_undo closes a step, trigger_undo undoes the last one (it may be another agent\'s or the user\'s), save_version saves a named version.' },
@@ -91,10 +91,26 @@ export const RECIPES: Recipe[] = [
   { id: 'audit', words: ['audit', 'inspect', 'summary', 'overview', 'what is in'],
     tools: ['get_audit', 'snapshot', 'find_with_criteria'],
     hint: 'get_audit summarises a file or subtree; snapshot answers many questions about one frame after a single read; find_with_criteria finds layers by type.' },
+  { id: 'build', words: ['design', 'design screen', 'login screen', 'sign up screen', 'screen', 'mockup', 'mock up', 'wireframe', 'landing page', 'build page', 'build ui', 'create ui', 'dashboard', 'form', 'card', 'modal', 'from scratch'],
+    tools: ['get_components', 'get_styles', 'get_variables', 'create_tree', 'create_node', 'set_node_property'],
+    hint: 'Look first at what the file already has: get_components, get_styles, get_variables. Then create_tree {spec, parentId?} builds the nested layers with auto-layout in one call and one undo step; create_node {type: INSTANCE, componentId} places a component; set_node_property adjusts single layers.' },
+  { id: 'check', words: ['check work', 'check result', 'check design', 'check', 'verify', 'review', 'look right', 'looks right', 'see result', 'proofread'],
+    tools: ['snapshot', 'get_node', 'export_node'],
+    hint: 'Check facts by reading: snapshot {nodeId, where, groupBy} or get_node {detail}. When the task is finished, one export_node {nodeId, format:PNG, path} of the finished frame shows how it looks.' },
+  { id: 'rename', words: ['rename', 'rename layer', 'layer name', 'naming'],
+    tools: ['map_nodes', 'set_node_property', 'search_nodes'],
+    hint: "map_nodes {query, rename:{find, replace, regex?}} renames many layers in one call; set_node_property {nodeId, property:'name', value} renames one; search_nodes finds layers by name." },
+  { id: 'icons', words: ['icon', 'icon set', 'add icon', 'glyph', 'logo'],
+    tools: ['get_components', 'search_nodes', 'create_node_from_svg', 'import_component_by_key', 'swap_instance'],
+    hint: 'Use an icon the file already has if there is one: get_components or search_nodes {name}. import_component_by_key {key} brings one from a library you know the key of; create_node_from_svg {svg} turns SVG markup into layers; swap_instance changes the icon in an instance.' },
+  { id: 'read_annotations', words: ['read annotation', 'get annotation', 'list annotation', 'see annotation', 'show annotation', 'existing annotation', 'what annotation', 'read note', 'read measurement', 'get measurement', 'list measurement', 'show measurement'],
+    tools: ['get_annotations', 'annotation_category', 'measurement'],
+    hint: 'get_annotations {nodeId} reads the annotations on a layer; annotation_category {op:list} lists their categories; measurement {op:list} or {op:for_node, nodeId} reads measurements.' },
 ];
 
 function norm(s: string): string {
-  return ' ' + s.toLowerCase().replace(/[^a-z0-9/ -]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  // Small words carry no meaning here: "read the annotations" and "read annotations" are one need.
+  return ' ' + s.toLowerCase().replace(/[^a-z0-9/ -]+/g, ' ').replace(/(?<= |^)(?:the|an?|my|our|these|those|some)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
 }
 
 // "upload an image, fix auto-layout and export" -> three parts.

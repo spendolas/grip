@@ -509,6 +509,12 @@ export function createSession(bridge: PluginBridge): LiveSession {
       args = { ...args, code };
     }
 
+    // Agents guess these two names for `target`. Accepted, but not listed: the tool list stays as it is.
+    if (name === 'set_active_file' && args.target === undefined) {
+      const guess = args.file ?? args.fileKey;
+      if (guess !== undefined) args = { target: guess };
+    }
+
     const parsed = def.schema.safeParse(args);
     if (!parsed.success) {
       return errorResult(`Invalid params for ${name}: ${parsed.error.message}`);

@@ -293,7 +293,7 @@ export function toolDetail(
 const NodeTypeEnum = z.enum([
   'FRAME', 'TEXT', 'RECTANGLE', 'ELLIPSE', 'COMPONENT', 'INSTANCE',
   'GROUP', 'POLYGON', 'STAR', 'LINE', 'VECTOR', 'BOOLEAN_OPERATION',
-  'COMPONENT_SET', 'PAGE', 'DOCUMENT', 'SLICE', 'STICKY', 'CONNECTOR',
+  'COMPONENT_SET', 'PAGE', 'DOCUMENT', 'SLICE', 'STICKY', 'CONNECTOR', 'SECTION',
 ]);
 
 // Reusable shape: rich read params shared across get_node/get_page/get_selection/get_nodes.
@@ -982,8 +982,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'measurement', category: 'devmode',
-    description: "Add, edit, delete, list, or read Dev Mode measurements. `op`: add ({startNodeId, endNodeId, startSide?, endSide?, offset?, freeText?}) | edit ({measurementId, offset?, freeText?}) | delete ({measurementId}) | list ({}) | for_node ({nodeId}). Call grip_capabilities {tool:'measurement'} for per-op params.",
-    detail: "op=add: add a Dev Mode measurement between two node sides (was add_measurement) — {startNodeId, endNodeId, startSide?, endSide?, offset?, freeText?}. op=edit: edit an existing measurement's offset/freeText (was edit_measurement) — {measurementId, offset?, freeText?}. op=delete: delete a measurement by id (was delete_measurement) — {measurementId}. op=list: list all measurements in the file (was get_measurements) — {}. op=for_node: list measurements anchored on a node (was get_measurements_for_node) — {nodeId}.",
+    description: "Read the measurements on a design: `op` list ({}, the current page) | for_node ({nodeId}). add, edit and delete exist only to say that Figma allows them in Dev Mode alone, where Grip does not run.",
+    detail: "op=list: every measurement on the current page. op=for_node: the measurements that start or end at {nodeId}. Both return [{id, start:{nodeId, nodeName, side}, end:{nodeId, nodeName, side}, offset, freeText}]. op=add | edit | delete fail with `measurement_needs_dev_mode`: Figma lets a plugin change measurements only in Dev Mode, and Grip runs in the design editor. That limit is Figma's; the user can add, move or delete a measurement by hand in Dev Mode. FigJam files have no measurements (`measurements_unavailable`).",
     schema: z.object({ op: z.enum(['add', 'edit', 'delete', 'list', 'for_node']) }).passthrough(),
   },
   {

@@ -567,12 +567,12 @@ Merged: manage Dev Mode annotation categories, dispatched on `op`.
 - `op: 'list'` — `{ op }` → all categories in the file.
 
 ### `measurement`
-Merged: manage Dev Mode measurements, dispatched on `op`.
-- `op: 'add'` — `{ op, startNodeId, endNodeId, startSide?, endSide?, offset?, freeText? }`.
-- `op: 'edit'` — `{ op, measurementId, offset?, freeText? }` → `{ success: true }`.
-- `op: 'delete'` — `{ op, measurementId }` → `{ success: true }`.
-- `op: 'list'` — `{ op }` → all measurements in the file.
-- `op: 'for_node'` — `{ op, nodeId }` → measurements anchored on that node.
+Merged: read measurements, dispatched on `op`.
+- `op: 'list'` — `{ op }` → every measurement on the current page.
+- `op: 'for_node'` — `{ op, nodeId }` → the measurements that start or end at that layer.
+- Both return `[{ id, start: { nodeId, nodeName, side }, end: { nodeId, nodeName, side }, offset, freeText }]`.
+- `op: 'add' | 'edit' | 'delete'` fail with `measurement_needs_dev_mode`. Figma lets a plugin change measurements only in Dev Mode, and Grip runs in the design editor. The limit is Figma's: add, move or delete a measurement by hand in Dev Mode.
+- FigJam files have no measurements (`measurements_unavailable`).
 
 ### `set_file_thumbnail`
 Set the file thumbnail node (must be FRAME/COMPONENT/COMPONENT_SET/SECTION). `nodeId: null` clears. To READ the current thumbnail node use the existing `get_file_thumbnail_node` (`{}` → `{ id, name, type }` or null; uses `getFileThumbnailNodeAsync`).

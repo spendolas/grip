@@ -1776,14 +1776,9 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const CAP = 2000;
       const build = async (spec: any, parent: BaseNode & ChildrenMixin, index?: number): Promise<any> => {
         if (++created > CAP) throw new Error(`create_tree exceeded ${CAP} nodes`);
-        // createByType defaults its own parent to figma.currentPage (no
-        // parentId passed here); the insertChild/appendChild below then
-        // reparents the freshly-created node onto the real target parent —
-        // Figma's appendChild moves rather than duplicates a node, so this
-        // is a plain (cheap) reparent, not a double-parent.
-        const node = await createByType({ ...spec, children: undefined });
-        if (typeof index === 'number') parent.insertChild(index, node);
-        else parent.appendChild(node);
+        // Placed in its real parent before its props are set: FILL, HUG and ABSOLUTE are errors in Figma
+        // on a layer that is not inside an auto-layout frame yet.
+        const node = await createByType(spec, { parent, index });
         const out: any = { id: node.id, name: node.name };
         if (Array.isArray(spec.children) && spec.children.length) {
           if (!hasChildren(node)) throw new Error(`${spec.type} cannot contain children`);
@@ -3049,36 +3044,15 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       await sn.editDevResourceAsync(String(params.currentUrl), { name: params.name, url: params.url });
       return { success: true };
     }
-    case 'add_measurement': {
-      const start = await getNode(params.startNodeId);
-      const end = await getNode(params.endNodeId);
-      const m = await (figma as any).annotations.addMeasurementAsync({
-        start: { node: start, side: params.startSide ?? 'TOP' },
-        end: { node: end, side: params.endSide ?? 'TOP' },
-        offset: coerce(params.offset),
-        freeText: params.freeText,
-      });
-      return { id: m.id };
-    }
-    case 'edit_measurement': {
-      await (figma as any).annotations.editMeasurementAsync(String(params.measurementId), {
-        offset: coerce(params.offset),
-        freeText: params.freeText,
-      });
-      return { success: true };
-    }
-    case 'delete_measurement': {
-      await (figma as any).annotations.deleteMeasurementAsync(String(params.measurementId));
-      return { success: true };
-    }
-    case 'get_measurements': {
-      const list = await (figma as any).annotations.getMeasurementsAsync();
-      return list;
-    }
+    case 'add_measurement':
+    case 'edit_measurement':
+    case 'delete_measurement':
+      throw new Error("measurement_needs_dev_mode: Figma lets a plugin add, edit or delete measurements only in Dev Mode, and Grip runs in the design editor. The limit is Figma's, so no Grip tool can do it. Reading them works: measurement {op:'list'} or {op:'for_node', nodeId}. To change one, the user does it by hand in Dev Mode.");
+    case 'get_measurements':
+      return measurementsOf(figma.currentPage, (p) => p.getMeasurements());
     case 'get_measurements_for_node': {
       const n = await getNode(params.nodeId);
-      const list = await (figma as any).annotations.getMeasurementsForNodeAsync(n);
-      return list;
+      return measurementsOf(pageOf(n) ?? figma.currentPage, (p) => p.getMeasurementsForNode(n as SceneNode));
     }
     case 'add_annotation_category': {
       const c = await (figma as any).annotations.addAnnotationCategoryAsync({
@@ -4459,6 +4433,13 @@ function base64ToBytes(b64: string): Uint8Array {
   return figma.base64Decode(clean);
 }
 
+// Measurements as plain data: Figma's objects hold live nodes, which cannot be sent to the bridge.
+function measurementsOf(page: PageNode, read: (p: PageNode) => Measurement[]) {
+  if (typeof page.getMeasurements !== 'function') throw new Error('measurements_unavailable: this Figma editor has no measurements (they exist in design files only).');
+  const end = (e: Measurement['start']) => ({ nodeId: e.node.id, nodeName: e.node.name, side: e.side });
+  return read(page).map((m) => ({ id: m.id, start: end(m.start), end: end(m.end), offset: m.offset, freeText: m.freeText }));
+}
+
 function pageOf(n: BaseNode | null): PageNode | null {
   let cur: BaseNode | null = n;
   while (cur && cur.type !== 'PAGE') cur = cur.parent ?? null;
@@ -5066,9 +5047,11 @@ function paintsFromInput(rawInput: any): Paint[] {
 
 // ---------- create / style helpers ----------
 
-async function createByType(params: any): Promise<SceneNode> {
+// `place` (create_tree): put the node there; parentId / pageId in params are then ignored.
+async function createByType(params: any, place?: { parent: BaseNode & ChildrenMixin; index?: number }): Promise<SceneNode> {
   let parent: BaseNode & ChildrenMixin = figma.currentPage;
-  if (params.parentId) {
+  if (place) parent = place.parent;
+  else if (params.parentId) {
     const p = await getNode(params.parentId);
     if (!hasChildren(p)) throw new Error(`Parent ${params.parentId} cannot contain children`);
     parent = p;
@@ -5130,14 +5113,20 @@ async function createByType(params: any): Promise<SceneNode> {
     const h = params.height ?? (node as any).height ?? 100;
     (node as any).resize(w, h);
   }
-  parent.appendChild(node);
+  if (typeof place?.index === 'number') parent.insertChild(place.index, node);
+  else parent.appendChild(node);
 
   // Apply arbitrary props in one shot, in declaration order. Caller-
   // controlled — same shape as set_node_property values. coerce() handles
   // the stringified-object case from permissive clients.
   const propsBag = coerce<Record<string, unknown> | undefined>(params.props);
   if (propsBag && typeof propsBag === 'object') {
-    for (const [prop, val] of Object.entries(propsBag)) {
+    const props = Object.entries(propsBag);
+    // A sizing listed ahead of layoutMode would hit a frame that has no auto-layout yet.
+    const mode = props.findIndex(([k]) => k === 'layoutMode');
+    const sizing = props.findIndex(([k]) => k === 'layoutSizingHorizontal' || k === 'layoutSizingVertical');
+    if (sizing >= 0 && sizing < mode) props.splice(sizing, 0, ...props.splice(mode, 1));
+    for (const [prop, val] of props) {
       await applyProperty(node, prop, val);
     }
   }

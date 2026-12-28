@@ -54,6 +54,32 @@ assert.ok(!I.categoryIndexLine(resolveToolScope('core,assets')).includes('assets
   assert.ok(f.matches[0].matched === false || f.matches[0].tools.length > 0);
 }
 
+// everyday requests that used to match nothing, or the wrong tools
+{
+  const one = (need) => { const r = I.matchNeed(need, core).matches; assert.strictEqual(r.length, 1, need); return r[0]; };
+  const names = (m) => m.tools.map((t) => t.name);
+  for (const [need, recipe, tools] of [
+    ['design a login screen', 'build', ['create_tree', 'get_components']],
+    ['build a settings page mockup', 'build', ['create_tree']],
+    ['check my work', 'check', ['snapshot', 'export_node']],
+    ['rename layers', 'rename', ['map_nodes', 'set_node_property']],
+    ['add icons', 'icons', ['get_components', 'create_node_from_svg']],
+    ['read annotations', 'read_annotations', ['get_annotations', 'measurement']],
+    ['read the annotations', 'read_annotations', ['get_annotations']],
+    // and the neighbours keep their answer
+    ['add an annotation', 'devmode', ['set_annotation']],
+    ['design tokens', 'variables', ['variable']],
+    ['upload an icon', 'image', ['upload_image_from_path']],
+    ['take a screenshot', 'export', ['export_node']],
+    ['connector in figjam', 'figjam', ['create_connector']],
+  ]) {
+    const m = one(need);
+    assert.strictEqual(m.recipe, recipe, need);
+    for (const t of tools) assert.ok(names(m).includes(t), `${need} -> ${t}`);
+  }
+  assert.ok(!names(one('read annotations')).includes('set_annotation'), 'a read does not offer the writing tool');
+}
+
 // ---------- 4. through the MCP server ----------
 const port = await new Promise((res) => { const s = createNetServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 const bridge = new PluginBridge(port);
@@ -106,6 +132,26 @@ const dyn = await client.callTool({ name: 'run_script', arguments: { code: 'retu
 assert.ok(dyn.isError && /string-literal absolute path/.test(dyn.content[0].text));
 const bad = await client.callTool({ name: 'run_script', arguments: { code: "return importImage('/etc/passwd')" } });
 assert.ok(bad.isError && /importImage\('\/etc\/passwd'\)/.test(bad.content[0].text));
+
+// ---------- 5. guessed names and types agents use ----------
+const listed = (await client.listTools()).tools.find((t) => t.name === 'set_active_file');
+assert.deepStrictEqual(Object.keys(listed.inputSchema.properties), ['target'], 'the guessed names are accepted, not listed');
+for (const args of [{ file: 'kI' }, { fileKey: 'kI' }, { target: 'kI', file: 'other' }]) {
+  const r = await client.callTool({ name: 'set_active_file', arguments: args });
+  assert.ok(!r.isError && /"bound":\s*true/.test(r.content[0].text), JSON.stringify(args) + ' ' + r.content[0].text);
+}
+const noTarget = await client.callTool({ name: 'set_active_file', arguments: {} });
+assert.ok(noTarget.isError && /target/.test(noTarget.content[0].text), 'no name at all still fails and names target');
+for (const [name, args, sentAs] of [
+  ['search_nodes', { type: 'SECTION' }, (p) => p.type],
+  ['search_nodes', { type: ['SECTION', 'FRAME'] }, (p) => p.type[0]],
+  ['find_with_criteria', { types: ['SECTION'] }, (p) => p.types[0]],
+]) {
+  seen.length = 0;
+  const r = await client.callTool({ name, arguments: args });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.strictEqual(sentAs(seen.find((m) => m.method === name).params), 'SECTION');
+}
 
 console.log('intent.mjs OK');
 process.exit(0);

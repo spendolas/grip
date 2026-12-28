@@ -50,78 +50,18 @@ export class IpcServer {
 
   constructor(private path: string, private bridge: PluginBridge) {
     this.server = createServer((socket) => {
-      const live = createSession(this.bridge);
-      const transport = new SocketTransport(socket);
-      // Launch-time file binding: the shim forwards GRIP_FILE as a control
-      // frame ahead of MCP traffic. Applied to this session so the agent is
-      // routed to its file without ever calling a tool. Set before connect()
-      // so it's ready when the transport starts reading.
-      const holder: Holder = { socket, live, acked: () => {} };
-      transport.onControl = (msg) => {
-        if (msg.grip === 'hold-capable') {
-          this.holders.add(holder);
-          live.session.holdsOnRestart = true;
-          // From here on, confirm each request as it arrives, so the shim never waits on one we did not get.
-          socket.write(JSON.stringify({ grip: 'confirms' }) + '\n');
-        } else if (msg.grip === 'holding') {
-          holder.acked();
-        } else if (msg.grip === 'state?') {                  // the front is about to hand this session over
-          const { bind, toolScopeSpec, subscriptions } = live.session;
-          socket.write(JSON.stringify({ grip: 'state', state: { bind, tools: toolScopeSpec, subscriptions } }) + '\n');
-        } else if (msg.grip === 'restore') {
-          restoreSession(live.session, msg.state);
-        } else if (msg.grip === 'bind' && typeof msg.target === 'string') {
-          this.bridge.bindFromLaunch(msg.target, live.session);
-        } else if (msg.grip === 'tools' && typeof msg.value === 'string') {
-          live.session.toolScopeSpec = msg.value;
-          process.stderr.write(`[grip] mcp ${live.session.id.slice(0, 8)} tool scope -> ${msg.value}\n`);
-        }
+      // The front and the shims ask "is a bridge there?" by connecting and hanging up, every few seconds. Accepting
+      // the connection is the whole answer; a session starts only when the other side says something.
+      const early = () => { socket.destroy(); };              // a probe that is reset: nothing to clean up
+      socket.on('error', early);
+      const first = () => {
+        if (!socket.readableLength) { socket.resume(); return; }   // hung up without a word
+        socket.off('error', early);
+        socket.off('readable', first);
+        this.serve(socket);
+        socket.resume();
       };
-      let cleaned = false;
-      const cleanup = (reason: string) => {
-        if (cleaned) return;
-        cleaned = true;
-        this.holders.delete(holder);
-        destroySession(live);
-        process.stderr.write(`[grip] ipc client gone (${live.session.id.slice(0, 8)}) ${reason}\n`);
-      };
-
-      // Hook the underlying socket — MCP SDK's server.connect() overrides
-      // transport.onclose with its own handler, so we can't rely on that
-      // path to fire destroySession. Direct socket events always fire.
-      socket.on('close', () => cleanup('socket close'));
-      socket.on('error', (err) => {
-        process.stderr.write(`[grip] ipc socket error (${live.session.id.slice(0, 8)}): ${err.message}\n`);
-      });
-
-      // Watch parse errors. A flapping proxy that streams garbage frames
-      // can otherwise peg V8 building stack traces. Drop the noisy peer.
-      let parseErrors = 0;
-      transport.onerror = (err) => {
-        parseErrors++;
-        process.stderr.write(`[grip] ipc parse error #${parseErrors} (${live.session.id.slice(0, 8)}): ${err.message}\n`);
-        if (parseErrors >= PARSE_ERROR_THRESHOLD) {
-          process.stderr.write(`[grip] dropping noisy ipc client (${live.session.id.slice(0, 8)})\n`);
-          try { socket.destroy(); } catch {}
-          cleanup('parse-error threshold');
-        }
-      };
-
-      live.server.connect(transport).then(
-        () => {
-          const deliver = transport.onmessage;
-          transport.onmessage = (m) => {
-            if (live.session.holdsOnRestart && 'id' in m && 'method' in m) socket.write(JSON.stringify({ grip: 'got', id: m.id }) + '\n');
-            deliver?.(m);
-          };
-          process.stderr.write(`[grip] ipc client attached (${live.session.id.slice(0, 8)})\n`);
-        },
-        (err: Error) => {
-          process.stderr.write(`[grip] ipc connect failed: ${err.message}\n`);
-          cleanup('connect-failed');
-          socket.destroy();
-        },
-      );
+      socket.on('readable', first);
     });
 
     // Every shim is one connection; a same-user process opening hundreds must not be able to
@@ -130,6 +70,81 @@ export class IpcServer {
     this.server.on('error', (err: Error & { code?: string }) => {
       process.stderr.write(`[grip] ipc server error: ${err.code ?? err.message}\n`);
     });
+  }
+
+  private serve(socket: import('node:net').Socket): void {
+    const live = createSession(this.bridge);
+    const transport = new SocketTransport(socket);
+    // Launch-time file binding: the shim forwards GRIP_FILE as a control
+    // frame ahead of MCP traffic. Applied to this session so the agent is
+    // routed to its file without ever calling a tool. Set before connect()
+    // so it's ready when the transport starts reading.
+    const holder: Holder = { socket, live, acked: () => {} };
+    transport.onControl = (msg) => {
+      if (msg.grip === 'hold-capable') {
+        this.holders.add(holder);
+        live.session.holdsOnRestart = true;
+        // From here on, confirm each request as it arrives, so the shim never waits on one we did not get.
+        socket.write(JSON.stringify({ grip: 'confirms' }) + '\n');
+      } else if (msg.grip === 'holding') {
+        holder.acked();
+      } else if (msg.grip === 'state?') {                  // the front is about to hand this session over
+        const { bind, toolScopeSpec, subscriptions } = live.session;
+        socket.write(JSON.stringify({ grip: 'state', state: { bind, tools: toolScopeSpec, subscriptions } }) + '\n');
+      } else if (msg.grip === 'restore') {
+        restoreSession(live.session, msg.state);
+      } else if (msg.grip === 'bind' && typeof msg.target === 'string') {
+        this.bridge.bindFromLaunch(msg.target, live.session);
+      } else if (msg.grip === 'tools' && typeof msg.value === 'string') {
+        live.session.toolScopeSpec = msg.value;
+        process.stderr.write(`[grip] mcp ${live.session.id.slice(0, 8)} tool scope -> ${msg.value}\n`);
+      }
+    };
+    let cleaned = false;
+    const cleanup = (reason: string) => {
+      if (cleaned) return;
+      cleaned = true;
+      this.holders.delete(holder);
+      destroySession(live);
+      process.stderr.write(`[grip] ipc client gone (${live.session.id.slice(0, 8)}) ${reason}\n`);
+    };
+
+    // Hook the underlying socket — MCP SDK's server.connect() overrides
+    // transport.onclose with its own handler, so we can't rely on that
+    // path to fire destroySession. Direct socket events always fire.
+    socket.on('close', () => cleanup('socket close'));
+    socket.on('error', (err) => {
+      process.stderr.write(`[grip] ipc socket error (${live.session.id.slice(0, 8)}): ${err.message}\n`);
+    });
+
+    // Watch parse errors. A flapping proxy that streams garbage frames
+    // can otherwise peg V8 building stack traces. Drop the noisy peer.
+    let parseErrors = 0;
+    transport.onerror = (err) => {
+      parseErrors++;
+      process.stderr.write(`[grip] ipc parse error #${parseErrors} (${live.session.id.slice(0, 8)}): ${err.message}\n`);
+      if (parseErrors >= PARSE_ERROR_THRESHOLD) {
+        process.stderr.write(`[grip] dropping noisy ipc client (${live.session.id.slice(0, 8)})\n`);
+        try { socket.destroy(); } catch {}
+        cleanup('parse-error threshold');
+      }
+    };
+
+    live.server.connect(transport).then(
+      () => {
+        const deliver = transport.onmessage;
+        transport.onmessage = (m) => {
+          if (live.session.holdsOnRestart && 'id' in m && 'method' in m) socket.write(JSON.stringify({ grip: 'got', id: m.id }) + '\n');
+          deliver?.(m);
+        };
+        process.stderr.write(`[grip] ipc client attached (${live.session.id.slice(0, 8)})\n`);
+      },
+      (err: Error) => {
+        process.stderr.write(`[grip] ipc connect failed: ${err.message}\n`);
+        cleanup('connect-failed');
+        socket.destroy();
+      },
+    );
   }
 
   async listen(): Promise<void> {
