@@ -2,7 +2,7 @@
 // files but writes NO agent config, and --print-config prints details and installs nothing.
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -213,9 +213,16 @@ if (process.platform !== 'win32') { // the CLI path uses the chosen name
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     assert.ok(!existsSync(dl), 'the extracted folder, the archive and the temp folder are gone');
     assert.ok(existsSync(join(gh, 'figma-plugin', 'manifest.json')) && existsSync(join(gh, 'grip-bridge.mjs')), 'what the bridge needs is kept');
-    assert.ok(existsSync(join(home, '.claude', 'skills', 'grip', 'SKILL.md')), 'the skill is installed');
+    assert.ok(existsSync(join(home, '.agents', 'skills', 'grip', 'SKILL.md')), 'the skill is installed in the shared folder');
+    assert.ok(lstatSync(join(home, '.claude', 'skills', 'grip')).isSymbolicLink(), 'the Claude folder links to it');
+    assert.ok(readFileSync(join(home, '.claude', 'skills', 'grip', 'SKILL.md'), 'utf8').includes('skill body'));
+    assert.ok(r.stdout.includes(`Agent skill (a short guide to Grip for your agent): installed ${join(home, '.agents', 'skills', 'grip', 'SKILL.md')}`), 'the user is told where it went');
     assert.match(r.stdout, /Footprint/); assert.match(r.stdout, /Removed/); assert.match(r.stdout, /Kept, in/);
     assert.match(r.stdout, /pair --wait/); }
+  { const { root } = mkRelease(); const { r, home, gh } = go(root, ['--no-skill']);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!existsSync(join(home, '.agents')) && !existsSync(join(home, '.claude', 'skills')), '--no-skill writes no skill');
+    assert.strictEqual(JSON.parse(readFileSync(join(gh, 'skill.json'), 'utf8')).skip, true, 'and later updates know'); }
   { const { dl, root } = mkRelease(); const { r } = go(root, ['--keep-download']);
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     assert.ok(existsSync(join(root, 'bridge', 'install.mjs')) && existsSync(join(dl, 'grip-install.zip')), '--keep-download keeps everything'); }

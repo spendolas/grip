@@ -30,7 +30,7 @@ import { writeAppIcon } from './app-icon.js';
 import { ensureRuntime, runtimeNodePath, runtimeState } from './runtime.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { liveIdentity } from './identity.js';
-import { installSkillText } from './skill.js';
+import { declineSkill, installSkillText } from './skill.js';
 import { chooseMcpName, validMcpName, type McpTarget } from './mcp-name.js';
 import { createInterface } from 'node:readline';   // phase 2B
 import { createForeignGuardFromFlavour, foreignCliLines, preflightForeign } from './foreign-guard.js';   // phase 2B
@@ -423,15 +423,14 @@ log();
   }
 }
 // <<< phase 2B
-// The Grip skill (skills/grip/SKILL.md): a short "you want X, call Y" table with measured costs for agents
-// that read Claude skills. Copied to <claude config>/skills/grip/ when that folder tree exists (an agent
-// that is not Claude Code just never sees it). An existing copy is replaced only when it carries our
-// `managed-by: grip-installer` marker, so a hand-edited skill is never overwritten. --no-skill skips it.
+// The Grip skill (skills/grip/SKILL.md): how to start, which call to use for what, how to check, for agents
+// that read skills. One copy in ~/.agents/skills/grip, with a link from the Claude skills folder (skill.ts). A
+// skill the user has changed is never overwritten or moved. --no-skill skips it, now and in later updates.
 function installSkill(): string {
-  if (noSkill) return 'skipped (--no-skill)';
+  if (noSkill) { declineSkill(); return 'skipped (--no-skill)'; }
   const src = [join(HERE, '..', 'skills', 'grip', 'SKILL.md'), join(HERE, 'skills', 'grip', 'SKILL.md')].find((p) => existsSync(p));
   if (!src) return 'not in this bundle';
-  return installSkillText(readFileSync(src, 'utf8'), hasClaudeCli());
+  return installSkillText(readFileSync(src, 'utf8'), hasClaudeCli(), { asked: true });
 }
 
 // Put the pinned private Node runtime in place (a one-time download of about 50 MB, checked against hashes
@@ -549,7 +548,7 @@ if (interactive) {
 log('     Then ask your agent to read your Figma selection.');
 log(`     Later (another Figma profile, or a reinstall): ${nodeCmd()} ${ENTRY} pair --wait`);
 log();
-log(`Agent skill (a short tool guide for Claude): ${skillResult}`);
+log(`Agent skill (a short guide to Grip for your agent): ${skillResult}`);
 log();
 
 // --- remove what the install downloaded --------------------------------------------------------
@@ -623,7 +622,7 @@ if (NODE_BIN !== process.execPath || runtimeState() === 'current') log(`    runt
 log(`    figma-plugin/      the plugin files; the manifest you import lives here`);
 log(`    install.json, pairing.json   install record and the pairing secret (owner-only)`);
 if (wantHttp) log(`  Kept, background service: a login item that keeps the bridge running (${PLAT === 'darwin' ? FLAVOUR.daemonAppName + '.app in ~/Applications' : PLAT === 'win32' ? 'a Startup entry' : 'a systemd user service'}).`);
-log(`  Kept: logs ~/${FLAVOUR.filePrefix}.log, status ~/${FLAVOUR.filePrefix}.status; the agent skill (${skillResult.startsWith('installed') || skillResult === 'already current' ? 'in your Claude skills folder' : 'see above'}).`);
+log(`  Kept: logs ~/${FLAVOUR.filePrefix}.log, status ~/${FLAVOUR.filePrefix}.status; the agent skill (see above).`);
 if (cleanup.removed.length) {
   log('  Removed (downloaded for the install, no longer needed):');
   for (const r of cleanup.removed) log(`    ${r}`);

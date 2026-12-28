@@ -26,6 +26,9 @@ import { refreshAppIcon } from './app-icon.js';
 import { cleanOldRuntime, ensureRuntime, finishStagedSwap, onReplacedNode, isSupervised, migrateLauncher, runtimeState, trampolineTarget } from './runtime.js';
 import { startUpdateChecks, setRestartHook, isManagedInstall, wireUpdateToBridge, setUpdateFlow, installForFlow, restartAfterInstall, gripHome } from './update.js';
 import { UpdateFlow } from './update-flow.js';
+import { moveSkillToShared } from './skill.js';
+import { FLAVOUR } from './flavour.gen.js';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 // `--selftest`: the self-updater runs a freshly downloaded bridge once with this
@@ -283,6 +286,11 @@ async function runDaemon(bridge: PluginBridge) {
   if (flow.resume()) process.stderr.write('[grip] update: a pending update resumes its wait\n');
   // On a stale or missing private runtime (a fresh bridge that pins a newer Node, an install from before
   // the runtime existed) fetch it in the background; a supervised daemon then restarts onto it.
+  // Only the installed bridge in its usual place: a test or development bridge leaves the user's skill folders alone.
+  if (isManagedInstall() && gripHome() === join(homedir(), FLAVOUR.homeDirName)) {
+    const moved = moveSkillToShared();
+    if (moved) process.stderr.write(`[grip] ${moved}\n`);
+  }
   if (isManagedInstall() && refreshAppIcon(gripHome())) process.stderr.write('[grip] the background app has its current icon\n');
   if (isManagedInstall() && !process.env.GRIP_NO_RUNTIME && runtimeState() !== 'unsupported') {
     finishStagedSwap();   // a verified copy left staged by a swap that had to wait

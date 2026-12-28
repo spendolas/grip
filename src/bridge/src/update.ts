@@ -1436,7 +1436,7 @@ export async function installUpdate(o: InstallOptions): Promise<InstallResult> {
     // The verified plugin files are in place: refresh the user's own imported copies too (best effort, never fatal).
     let pluginCopies: CopySyncResult | undefined;
     try { const r = syncPluginCopies(); if (r.updated.length || r.skipped.length) pluginCopies = r; } catch { /* advisory */ }
-    // Same rule as the installer (skill.ts): only into an existing Claude config folder, never over a skill we do not manage.
+    // Same rule as the installer (skill.ts): one shared copy, and never over a skill the user has changed.
     let skill: string | undefined;
     if (skillBuf) { try { skill = installSkillText(skillBuf.toString('utf8')); } catch { /* advisory */ } }
     writeUpdateMarker({ version: rel.version, from: BRIDGE_VERSION, at: new Date().toISOString(), refreshed: pluginCopies?.updated.length ?? 0 });

@@ -207,7 +207,9 @@ jobs:
           rm -rf "$S/home2"; mkdir -p "$S/home2/.claude"
           HOME="$S/home2" GRIP_HOME="$S/home2/$HD" GRIP_STATUS_PATH="$S/status2.json" node "$S/extract/grip/bridge/install.mjs" > /dev/null
           test ! -e "$S/extract/grip"
-          # the agent skill lands in the (scratch) Claude config folder
+          # the agent skill lands in the (scratch) shared folder, with a link from the Claude config folder
+          test -f "$S/home/.agents/skills/grip/SKILL.md"
+          test -L "$S/home/.claude/skills/grip"
           test -f "$S/home/.claude/skills/grip/SKILL.md"
           node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if(j.source!=='release'||j.version!==process.argv[2]) { console.error('bad install.json', j); process.exit(1); }" "$S/home/$HD/install.json" "$V"
           cmp "$S/home/$HD/grip-bridge.mjs" dist/grip-bridge.mjs

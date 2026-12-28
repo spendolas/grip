@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, lstatSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -766,6 +766,11 @@ assert.strictEqual(U.releaseNotes('short'), 'short');
   const home = tmp('grip-upd-home-');
   const claude = tmp('grip-upd-claude-');
   env(home);
+  // The skill's one copy goes into the home folder's ~/.agents, so this part needs a home of its own.
+  const userHome = tmp('grip-upd-user-');
+  const oldHomes = [process.env.HOME, process.env.USERPROFILE];
+  process.env.HOME = process.env.USERPROFILE = userHome;
+  const shared = join(userHome, '.agents', 'skills', 'grip', 'SKILL.md');
   const oldCfg = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = claude;
   const dest = join(claude, 'skills', 'grip', 'SKILL.md');
@@ -782,6 +787,8 @@ assert.strictEqual(U.releaseNotes('short'), 'short');
     freshRelease({ skill: managed('v1') });
     r = await inst();
     assert.match(r.skill, /installed/);
+    assert.strictEqual(readFileSync(shared, 'utf8'), managed('v1'));
+    assert.ok(lstatSync(dirname(dest)).isSymbolicLink(), 'the Claude folder links to the one copy');
     assert.strictEqual(readFileSync(dest, 'utf8'), managed('v1'));
     // a newer skill replaces our managed copy
     freshRelease({ skill: managed('v2') });
@@ -793,6 +800,10 @@ assert.strictEqual(U.releaseNotes('short'), 'short');
     r = await inst();
     assert.match(r.skill, /left .* alone/);
     assert.strictEqual(readFileSync(dest, 'utf8'), 'my own skill\n');
+    // --no-skill at install time: updates leave it out too
+    writeFileSync(join(home, 'skill.json'), '{"skip":true}');
+    assert.match((await inst()).skill, /--no-skill/);
+    rmSync(join(home, 'skill.json'));
     // a skill the release ships but does not list in the signed sums is not trusted
     rmSync(dest);
     freshRelease({ skill: managed('v4'), sumsDrop: ['grip-skill.md'] });
@@ -803,13 +814,16 @@ assert.strictEqual(U.releaseNotes('short'), 'short');
     freshRelease({ skill: managed('v5') });
     release.bodies['grip-skill.md'] = Buffer.from('tampered');
     await assert.rejects(inst(), /grip-skill\.md/);
-    // no Claude config folder: skipped quietly
+    // no Claude config folder: only the shared copy
     process.env.CLAUDE_CONFIG_DIR = join(claude, 'missing');
     freshRelease({ skill: managed('v6') });
     r = await inst();
-    assert.match(r.skill, /no Claude config folder/);
+    assert.match(r.skill, /^installed .*one copy for all agents$/);
+    assert.strictEqual(readFileSync(shared, 'utf8'), managed('v6'));
+    assert.ok(!existsSync(join(claude, 'missing')));
   } finally {
     if (oldCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = oldCfg;
+    ['HOME', 'USERPROFILE'].forEach((k, i) => { if (oldHomes[i] === undefined) delete process.env[k]; else process.env[k] = oldHomes[i]; });
   }
 }
 
