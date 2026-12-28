@@ -200,7 +200,7 @@ Before you begin, read these rules. They apply to every step below.
 
    It opens a five minute window, waits until the plugin has paired, and prints `Paired.` If it prints that nothing paired, check the plugin is still open and the bridge is running (on-demand installs: the bridge starts with the first agent call, so run `~/.grip/runtime/node ~/.grip/grip-bridge.mjs --daemon &` first), then run it again. Tell the user to click the plugin strip if it has not turned green about ten seconds after pairing.
 
-8. **Check that the download is gone.** The installer removes the extracted package, the archive and the checksum list itself and prints a Footprint section saying what it kept (the bridge, the plugin files and the Grip skill) and what it removed. If it says it left something in place, or the download folder step 4 printed still exists, delete it as its own command (replace `<download folder step 4 printed>`), and also the folder of any failed attempt. Pass `--keep-download` to the installer to keep the files instead.
+8. **Check that the download is gone.** The installer removes the extracted package, the archive and the checksum list itself and prints a Footprint section saying what it kept (the bridge, the plugin files and the Grip skill, which goes into `~/.agents/skills/grip` with a link from the Claude skills folder) and what it removed. If it says it left something in place, or the download folder step 4 printed still exists, delete it as its own command (replace `<download folder step 4 printed>`), and also the folder of any failed attempt. Pass `--keep-download` to the installer to keep the files instead.
 
    ```bash
    # macOS / Linux
@@ -232,7 +232,19 @@ CHANGELOG.md      what changed in each release (also the release notes)
 ```
 
 - **[`CLAUDE.md`](./CLAUDE.md)** — architecture (canonical).
-- **[`TOOLS.md`](./TOOLS.md)** — the 154-tool surface (canonical).
+- **[`TOOLS.md`](./TOOLS.md)** — the 161-tool surface (canonical).
+
+## What Figma does not allow
+
+Grip works through a Figma plugin, so it can do what Figma lets a plugin do, and nothing more. No tool can go around that. When Figma refuses something, Grip says so and your agent should tell you what you can do by hand.
+
+- **Your access counts.** Grip changes a file only if you can edit it yourself. Your seat, your plan and the file's sharing settings apply to Grip exactly as they apply to you, for example for the number of variable modes.
+- **Dev Mode.** Grip runs in the design editor. It can read measurements, but Figma lets a plugin add, change or delete them only in Dev Mode.
+- **The file has to be open** in Figma Desktop with the Grip plugin running. Grip cannot open a file for you.
+- **Not available to plugins at all:** comments, and publishing a library.
+- **Figma does one thing at a time.** A very long step can make Figma pause, and Figma has no way to stop a step that has started. Grip splits long work where it can.
+
+What Grip reads has limits too. It marks layers that are hidden or fully transparent, but it does not work out that a layer is covered by another one or cut off by its frame. For that your agent looks at an exported picture.
 
 ## Pairing
 

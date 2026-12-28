@@ -2,6 +2,34 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.18.0
+
+**Building a frame in one call works, and your agent can tell what is really visible.** Agents stopped halfway through a design, read hidden layers as if they were on screen, and had to load two everyday tools first.
+
+- `create_tree` puts each layer in its parent before it sets sizes, so "fill container" and "hug contents" work at any depth.
+- `create_tree` and `replace_text` are there from the start. Nothing to load first.
+- **Hidden layers are marked, never left out.** Every read says when a layer is hidden or fully transparent, by itself or because of a layer above it. It also says when a component property, a variable or a variant decides that, so the layer is part of the component's states. Fills and strokes that draw nothing are marked too.
+- `snapshot` reports all visible fills of a layer, gradients and images included, and no longer counts a 0% fill. `where:{shown:true}` keeps only the layers that can be seen.
+- FigJam connectors say which layers they start and end on.
+- Reading measurements works. Figma lets a plugin add, change or delete them only in Dev Mode, where Grip does not run, and the tool now says so.
+- `search_nodes` and `find_with_criteria` find sections. `set_active_file` also understands `file` and `fileKey`.
+- `grip_capabilities {need}` knows more everyday requests: design a screen, check my work, rename layers, add icons, read annotations.
+- Every tool says whether it only reads, and whether it can delete or overwrite something, so your agent's app can decide when to ask you.
+
+**One skill for all your agents, with better advice.**
+
+- The Grip skill says how to start, which tools to load, why scripts fail, and to look at a picture once, at the end of a task. Its building advice is a default: what you ask for comes first.
+- It now lives once, in `~/.agents/skills/grip`, where several agents look. The Claude skills folder gets a link to it. An unchanged copy moves there by itself when the updated bridge starts. A skill you have changed is never moved or overwritten.
+- `--no-skill` at install time is remembered by later updates.
+
+**Quieter in the background.**
+
+- Checking that the bridge is alive no longer opens an agent session each time.
+- The front process starts one bridge at a time. On a slow machine a second one could come up after the first was stopped on purpose.
+- The Grip Daemon app has a new icon, and its small sizes no longer come out as noise.
+
+This release changes the plugin and the bridge.
+
 ## 0.17.0
 
 **No call scans the whole file in one go, and a slow call is no longer a lost one.** An agent searched every page of a big file, froze the plugin, and could not tell whether to retry.

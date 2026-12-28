@@ -257,7 +257,8 @@ Create a new node + optionally apply a batch of props.
 ### `create_tree`
 Build a nested node subtree from one spec in a single call — reuses `create_node`'s type factory + `set_node_property` for props, so a form/card/list doesn't cost one round-trip per node.
 - Params: `parentId` (default current page), `index`, `spec` (req, recursive: `{ type, props?, children? }`).
-- Capped at 2000 nodes per call, no rollback on a partial build (`map_nodes`-style).
+- Each layer is put in its parent before its props are set, so `layoutSizingHorizontal` / `layoutSizingVertical` `'FILL'` and `'HUG'` and `layoutPositioning: 'ABSOLUTE'` work at any depth. Figma still needs a `layoutMode` on the parent (for `'HUG'` on a frame: on the frame itself).
+- Capped at 2000 nodes per call. If a layer fails, the call stops and the layers made before it stay in the file.
 - Returns: the created id tree.
 
 ### `delete_node`
