@@ -1,9 +1,15 @@
 // A call that runs past its budget: honest error text with a call id, the late reply kept, and
 // wait_idle / get_result to fetch it, through a real PluginBridge, a fake plugin and the MCP layer.
 import assert from 'node:assert';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { WebSocket } from 'ws';
 
+// run_script calls are recorded in the Grip home: never the real one.
+const home = process.env.GRIP_HOME = mkdtempSync(join(tmpdir(), 'grip-test-'));
+process.on('exit', () => rmSync(home, { recursive: true, force: true }));
 process.env.GRIP_REQUEST_TIMEOUT_MS = '300';
 process.env.GRIP_BUSY_THRESHOLD_MS = '200';
 process.env.GRIP_NO_UPDATE_CHECK = '1';
