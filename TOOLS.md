@@ -252,12 +252,14 @@ Set any one property on a node.
 ### `create_node`
 Create a new node + optionally apply a batch of props.
 - Params: `type` (req: `FRAME | TEXT | RECTANGLE | ELLIPSE | LINE | POLYGON | STAR | VECTOR | COMPONENT | INSTANCE`), `parentId` (default current page), `pageId` (no `parentId`: create on this page without switching the current page), `name`, `x`, `y`, `width`, `height`, `componentId` (req for INSTANCE), `props` (any `set_node_property` values, applied in order at creation), `selectAfter`.
+- Size of a new FRAME or COMPONENT with `layoutMode` `'HORIZONTAL'` or `'VERTICAL'`: a `width` or `height` you give is kept, a direction without one hugs its content, and an explicit `layoutSizingHorizontal` / `layoutSizingVertical` (or `primaryAxisSizingMode` / `counterAxisSizingMode`) always wins. An empty frame stays at Figma's 100 px until it gets a layer. Frames placed `ABSOLUTE` and `GRID` frames keep Figma's defaults, and so do layers that already exist.
 - Returns: `{ id, name }`.
 
 ### `create_tree`
 Build a nested node subtree from one spec in a single call — reuses `create_node`'s type factory + `set_node_property` for props, so a form/card/list doesn't cost one round-trip per node.
 - Params: `parentId` (default current page), `index`, `spec` (req, recursive: `{ type, props?, children? }`).
 - Each layer is put in its parent before its props are set, so `layoutSizingHorizontal` / `layoutSizingVertical` `'FILL'` and `'HUG'` and `layoutPositioning: 'ABSOLUTE'` work at any depth. Figma still needs a `layoutMode` on the parent (for `'HUG'` on a frame: on the frame itself).
+- Size of a new auto-layout frame (`create_tree` and `create_node`): see `create_node`.
 - Capped at 2000 nodes per call. If a layer fails, the call stops and the layers made before it stay in the file.
 - Returns: the created id tree.
 

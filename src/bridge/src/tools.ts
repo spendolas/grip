@@ -648,6 +648,7 @@ export const TOOLS: ToolDef[] = [
     name: 'create_node',
     description:
       'Create a new node. Types: FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, POLYGON, STAR, VECTOR, COMPONENT, INSTANCE (requires componentId). `props` applies any set_node_property values at creation time. RECTANGLE/FRAME take IMAGE fills (hash: upload_image_from_path).',
+    detail: "A new FRAME or COMPONENT with layoutMode HORIZONTAL or VERTICAL keeps a width or height you give and hugs its content in a direction without one; an explicit layoutSizingHorizontal / layoutSizingVertical (or primaryAxisSizingMode / counterAxisSizingMode) always wins. An empty frame stays at Figma's 100 px until it gets a layer. Frames placed ABSOLUTE and GRID frames keep Figma's defaults.",
     schema: z.object({
       type: z.enum([
         'FRAME', 'TEXT', 'RECTANGLE', 'ELLIPSE',
@@ -675,7 +676,7 @@ export const TOOLS: ToolDef[] = [
     name: 'create_tree',
     category: 'write',
     description: "Build nested layers from one spec, in one call and one undo step: {parentId?, spec:{type, props?, children?}}, recursive. Every level also takes create_node's fields (name, x, y, width, height, componentId for an INSTANCE). Returns the id tree. Max 2000 layers.",
-    detail: "spec = { type, props?, children? }, nested as deep as needed. `type` and the per-layer fields are those of create_node (name, x, y, width, height, componentId, selectAfter); type:'INSTANCE' requires componentId. `props` takes any set_node_property values. Each layer is put in its parent before its props are set, so layoutSizingHorizontal / layoutSizingVertical 'FILL' and 'HUG' and layoutPositioning 'ABSOLUTE' work at any depth, as long as the parent (for HUG on a frame: the frame itself) has a layoutMode; Figma refuses them otherwise. If a layer fails, the call stops there and the layers made before it stay in the file: read them or undo before you try again.",
+    detail: "spec = { type, props?, children? }, nested as deep as needed. `type` and the per-layer fields are those of create_node (name, x, y, width, height, componentId, selectAfter); type:'INSTANCE' requires componentId. `props` takes any set_node_property values. Each layer is put in its parent before its props are set, so layoutSizingHorizontal / layoutSizingVertical 'FILL' and 'HUG' and layoutPositioning 'ABSOLUTE' work at any depth, as long as the parent (for HUG on a frame: the frame itself) has a layoutMode; Figma refuses them otherwise. Size of a new FRAME or COMPONENT with layoutMode HORIZONTAL or VERTICAL: a width or height you give is kept, a direction without one hugs the content, and an explicit layoutSizing (or primaryAxisSizingMode / counterAxisSizingMode) always wins; so for a frame that should grow, leave that size out. Frames placed ABSOLUTE and GRID frames keep Figma's defaults. If a layer fails, the call stops there and the layers made before it stay in the file: read them or undo before you try again.",
     schema: z.object({
       parentId: z.string().optional(),
       index: z.number().int().nonnegative().optional(),

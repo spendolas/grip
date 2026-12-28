@@ -60,6 +60,7 @@ These are defaults. If the user asks for something else, such as a quick sketch 
 - Look first and reuse the file's components, styles and variables (`get_components`, `get_styles`, `get_variables`) before making new layers or typing in a colour.
 - Use auto-layout for anything that stacks or repeats.
 - `layoutSizingHorizontal` / `layoutSizingVertical` `'FILL'` needs a parent with a `layoutMode`. `create_tree` takes both in one spec, at any depth.
+- A new auto-layout frame keeps a `width` or `height` you give and hugs where you give none. Leave a size out if the frame should grow with its content.
 - Give layers real names, and put new work in empty space or the frame the user named.
 
 ## Look once, at the end

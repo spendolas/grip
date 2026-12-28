@@ -1894,8 +1894,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
             : t.characters.split(find).join(repl);
           if (next === t.characters) return;
           const fonts = t.getRangeAllFontNames(0, t.characters.length);
-          await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
-          t.characters = next;
+          await withFonts(fonts, () => { t.characters = next; });
           changed++;
         }, { chunk });
       };
@@ -2380,18 +2379,18 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (hasStyle) {
         // variationSettings is ignored by loadFontAsync (affects rendering, not loading).
         const fn: FontName = { family, style: String(params.style) };
-        await figma.loadFontAsync(fn);
+        await loadFont(fn, true);
         return { success: true, family: fn.family, style: fn.style };
       }
       // No style: load EVERY style of the family (FontNameInput, update 138).
       // Older clients reject a style-less input -> fall back to the legacy
       // "Regular" default so existing callers keep working.
       try {
-        await figma.loadFontAsync({ family } as any);
+        await loadFont({ family }, true);
         return { success: true, family, style: null, allStyles: true, ...(vs ? { variationSettings: vs } : {}) };
       } catch (e) {
         const fn: FontName = { family, style: 'Regular' };
-        await figma.loadFontAsync(fn);
+        await loadFont(fn, true);
         return { success: true, family: fn.family, style: fn.style, allStyles: false };
       }
     }
@@ -2557,17 +2556,12 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       }
       const made: StickyNode[] = [];
       try {
-        let fontLoaded = false;
         for (const spec of specs) {
           const s = figma.createSticky();
           made.push(s);
           parent.appendChild(s);
           if (spec.text) {
-            if (!fontLoaded) {
-              await figma.loadFontAsync(s.text.fontName as FontName);
-              fontLoaded = true;
-            }
-            s.text.characters = String(spec.text);
+            await withFonts([s.text.fontName as FontName], () => { s.text.characters = String(spec.text); });
           }
           const author = pick(spec, 'author');
           if (author) s.authorName = String(author);
@@ -2634,8 +2628,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (params.startStrokeCap) c.connectorStartStrokeCap = params.startStrokeCap as ConnectorStrokeCap;
       if (params.endStrokeCap) c.connectorEndStrokeCap = params.endStrokeCap as ConnectorStrokeCap;
       if (params.text) {
-        await figma.loadFontAsync(c.text.fontName as FontName);
-        c.text.characters = String(params.text);
+        await withFonts([c.text.fontName as FontName], () => { c.text.characters = String(params.text); });
       }
       return { id: c.id, type: c.type };
     }
@@ -2650,8 +2643,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       parent.appendChild(s);
       if (params.shapeType) s.shapeType = params.shapeType as ShapeWithTextNode['shapeType'];
       if (params.text) {
-        await figma.loadFontAsync(s.text.fontName as FontName);
-        s.text.characters = String(params.text);
+        await withFonts([s.text.fontName as FontName], () => { s.text.characters = String(params.text); });
       }
       if (typeof params.x === 'number') s.x = params.x;
       if (typeof params.y === 'number') s.y = params.y;
@@ -2927,8 +2919,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         if (hasChildren(p)) (p as any).appendChild(t);
       }
       if (params.text) {
-        await figma.loadFontAsync(t.fontName);
-        t.characters = String(params.text);
+        await withFonts([t.fontName], () => { t.characters = String(params.text); });
       }
       return { id: t.id, type: t.type, textPathStartData: t.textPathStartData };
     }
@@ -3386,11 +3377,10 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const start = Number(params.start);
       const end = Number(params.end);
       const fonts = t.getRangeAllFontNames(start, end);
-      await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
       const v = params.variableId
         ? await figma.variables.getVariableByIdAsync(String(params.variableId))
         : null;
-      (t as any).setRangeBoundVariable(start, end, params.field, v);
+      await withFonts(fonts, () => (t as any).setRangeBoundVariable(start, end, params.field, v));
       return { success: true };
     }
     case 'get_text_range_bound_variable': {
@@ -3404,8 +3394,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (n.type !== 'TEXT') throw new Error(`Not a TEXT: ${params.nodeId}`);
       const t = n as TextNode;
       const fn = t.fontName === figma.mixed ? { family: 'Inter', style: 'Regular' } : (t.fontName as FontName);
-      await figma.loadFontAsync(fn);
-      t.insertCharacters(Number(params.start), String(params.characters), params.behavior);
+      await withFonts([fn], () => t.insertCharacters(Number(params.start), String(params.characters), params.behavior));
       return { success: true, length: t.characters.length };
     }
     case 'delete_characters': {
@@ -3413,8 +3402,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (n.type !== 'TEXT') throw new Error(`Not a TEXT: ${params.nodeId}`);
       const t = n as TextNode;
       const fn = t.fontName === figma.mixed ? { family: 'Inter', style: 'Regular' } : (t.fontName as FontName);
-      await figma.loadFontAsync(fn);
-      t.deleteCharacters(Number(params.start), Number(params.end));
+      await withFonts([fn], () => t.deleteCharacters(Number(params.start), Number(params.end)));
       return { success: true, length: t.characters.length };
     }
     case 'get_attached_connectors': {
@@ -4142,22 +4130,20 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const prop = String(params.property);
       const value = coerce(params.value);
       // Range setters require the relevant fonts loaded.
-      const fonts = t.getRangeAllFontNames(start, end);
-      await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
+      const fonts: FontNameInput[] = t.getRangeAllFontNames(start, end);
       // Setting fontName on a range: the TARGET font must be loaded too
       // (style may be omitted / variationSettings given — variable fonts).
       if (prop === 'fontName' && value && typeof value === 'object') {
         const target: any = { family: String((value as any).family) };
         if ((value as any).style !== undefined && (value as any).style !== null) target.style = String((value as any).style);
-        await figma.loadFontAsync(target);
+        fonts.push(target);
       }
       if (prop === 'textWrapStyle') assertTextWrapStyle(value);
       const setter = `setRange${prop[0].toUpperCase()}${prop.slice(1)}` as keyof TextNode;
       const fn = (t as any)[setter];
       if (typeof fn !== 'function') throw new Error(`Unsupported text range property: ${prop}`);
-      if (prop === 'fills') (fn as Function).call(t, start, end, paintsFromInput(value));
-      else if (TEXT_DETAIL_PROPS.has(prop)) (fn as Function).call(t, start, end, normalizeTextDetailValue(prop, value));
-      else (fn as Function).call(t, start, end, value);
+      const val = prop === 'fills' ? paintsFromInput(value) : TEXT_DETAIL_PROPS.has(prop) ? normalizeTextDetailValue(prop, value) : value;
+      await withFonts(fonts, () => (fn as Function).call(t, start, end, val));
       return { success: true };
     }
   }
@@ -4680,8 +4666,7 @@ async function applyProperty(node: SceneNode, property: string, value: any) {
       requireText();
       const t = node as TextNode;
       const fn = t.fontName === figma.mixed ? { family: 'Inter', style: 'Regular' } : t.fontName;
-      await figma.loadFontAsync(fn as FontName);
-      t.characters = String(value);
+      await withFonts([fn as FontName], () => { t.characters = String(value); });
       return;
     }
     // Style-id props are READ-ONLY under documentAccess:dynamic-page — a plain
@@ -4713,8 +4698,7 @@ async function applyProperty(node: SceneNode, property: string, value: any) {
         const input: any = { family: String(v.family) };
         if (v.style !== undefined && v.style !== null) input.style = String(v.style);
         if (v.variationSettings && typeof v.variationSettings === 'object') input.variationSettings = v.variationSettings;
-        await figma.loadFontAsync(input);
-        (t as any).fontName = input;
+        await withFonts([input], () => { (t as any).fontName = input; });
         return;
       } else {
         const cur = t.fontName === figma.mixed ? { family: 'Inter', style: 'Regular' } : (t.fontName as FontName);
@@ -4722,8 +4706,7 @@ async function applyProperty(node: SceneNode, property: string, value: any) {
           ? { family: String(value), style: cur.style }
           : { family: cur.family, style: String(value) };
       }
-      await figma.loadFontAsync(fn);
-      t.fontName = fn;
+      await withFonts([fn], () => { t.fontName = fn; });
       return;
     }
     case 'textWrapStyle': {
@@ -4731,13 +4714,7 @@ async function applyProperty(node: SceneNode, property: string, value: any) {
       const t = node as TextNode;
       assertTextWrapStyle(value);
       // The setter needs every font in the node loaded.
-      if (t.characters.length > 0) {
-        const fonts = t.getRangeAllFontNames(0, t.characters.length);
-        await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
-      } else if (t.fontName !== figma.mixed) {
-        await figma.loadFontAsync(t.fontName as FontName);
-      }
-      (t as any).textWrapStyle = value;
+      await withFonts(textNodeFonts(t), () => { (t as any).textWrapStyle = value; });
       return;
     }
     case 'leadingTrim':
@@ -4753,16 +4730,14 @@ async function applyProperty(node: SceneNode, property: string, value: any) {
       const t = node as TextNode;
       const val = normalizeTextDetailValue(property, value);
       // These setters require every font in the node loaded.
-      await loadTextNodeFonts(t);
-      (t as any)[property] = val;
+      await withFonts(textNodeFonts(t), () => { (t as any)[property] = val; });
       return;
     }
     case 'fontSize': {
       requireText();
       const t = node as TextNode;
       const fn = t.fontName === figma.mixed ? { family: 'Inter', style: 'Regular' } : (t.fontName as FontName);
-      await figma.loadFontAsync(fn);
-      t.fontSize = Number(value);
+      await withFonts([fn], () => { t.fontSize = Number(value); });
       return;
     }
     case 'fills': {
@@ -5048,13 +5023,33 @@ function normalizeTextDetailValue(prop: string, raw: any): any {
   return v;
 }
 
-// Load every font the text node uses (setters require loaded fonts).
-async function loadTextNodeFonts(t: TextNode): Promise<void> {
-  if (t.characters.length > 0) {
-    const fonts = t.getRangeAllFontNames(0, t.characters.length);
-    await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
-  } else if (t.fontName !== figma.mixed) {
-    await figma.loadFontAsync(t.fontName as FontName);
+// Every font the text node uses (setters require loaded fonts).
+function textNodeFonts(t: TextNode): FontName[] {
+  if (t.characters.length > 0) return t.getRangeAllFontNames(0, t.characters.length);
+  return t.fontName !== figma.mixed ? [t.fontName as FontName] : [];
+}
+
+// Fonts that Figma has loaded since the plugin started. loadFontAsync waits on a timer even for a loaded font, and
+// Chromium slows timers in a background tab to 1 s, later 60 s each, so asking again for every text stalled builds.
+const loadedFonts = new Set<string>();
+
+async function loadFont(f: FontNameInput, again = false): Promise<void> {
+  const key = `${f.family}|${f.style ?? ''}`;
+  if (!again && loadedFonts.has(key)) return;
+  await figma.loadFontAsync(f as FontName);
+  loadedFonts.add(key);
+}
+
+// Run a setter that needs these fonts. If Figma still calls one unloaded, load them for real and try once more:
+// the setter throws before it changes anything, so running it again is safe.
+async function withFonts<T>(fonts: FontNameInput[], set: () => T): Promise<T> {
+  await Promise.all(fonts.map((f) => loadFont(f)));
+  try {
+    return set();
+  } catch (e) {
+    if (!/unloaded font/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    await Promise.all(fonts.map((f) => loadFont(f, true)));
+    return set();
   }
 }
 
@@ -5189,8 +5184,7 @@ async function createByType(params: any, place?: { parent: BaseNode & ChildrenMi
       node = figma.createComponent();
       break;
     case 'TEXT': {
-      await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
-      node = figma.createText();
+      node = await withFonts([{ family: 'Inter', style: 'Regular' }], () => figma.createText());
       break;
     }
     case 'INSTANCE': {
@@ -5231,6 +5225,7 @@ async function createByType(params: any, place?: { parent: BaseNode & ChildrenMi
       await applyProperty(node, prop, val);
     }
   }
+  settleFrameSizing(node, parent, params, propsBag);
 
   if (params.selectAfter) {
     // Select on the page the node landed on (selection is per page); assigning
@@ -5239,6 +5234,25 @@ async function createByType(params: any, place?: { parent: BaseNode & ChildrenMi
   }
 
   return node;
+}
+
+// Figma's own defaults for a new auto-layout frame lose what was asked for: the main direction hugs even when a size
+// was given, the other one stays at 100 px when none was. So keep a given size, and hug where there is none. An empty
+// frame that hugs keeps its size in Figma until it gets a child, so nothing collapses.
+function settleFrameSizing(node: SceneNode, parent: any, params: any, bag: Record<string, unknown> | undefined) {
+  if (node.type !== 'FRAME' && node.type !== 'COMPONENT') return;
+  const mode = node.layoutMode;
+  if ((mode !== 'HORIZONTAL' && mode !== 'VERTICAL') || node.layoutPositioning === 'ABSOLUTE') return;
+  const props: Record<string, unknown> = bag && typeof bag === 'object' ? bag : {};
+  for (const [axis, size, main] of [['Horizontal', 'width', 'HORIZONTAL'], ['Vertical', 'height', 'VERTICAL']] as const) {
+    const key = `layoutSizing${axis}` as const;
+    const stretch = parent.layoutMode === main ? Number(props.layoutGrow) > 0 : props.layoutAlign === 'STRETCH';
+    const older = mode === main ? props.primaryAxisSizingMode : props.counterAxisSizingMode;
+    const asked = props[key] ?? (older === 'AUTO' ? 'HUG' : older);
+    if (stretch && !asked) continue;
+    const want = (asked ?? (params[size] || props[size] ? 'FIXED' : 'HUG')) as 'FIXED' | 'HUG' | 'FILL';
+    if (node[key] !== want) node[key] = want;   // also when a width or height later in props undid what was asked
+  }
 }
 
 // {aliasOf: id} (what reads emit) | {variableId} | Figma's {type:'VARIABLE_ALIAS', id}.
@@ -5328,8 +5342,7 @@ async function upsertStyle(params: any): Promise<{ id: string; name: string }> {
       const input: any = { family: String(fnIn.family) };
       if (fnIn.style !== undefined && fnIn.style !== null) input.style = String(fnIn.style);
       if (fnIn.variationSettings && typeof fnIn.variationSettings === 'object') input.variationSettings = fnIn.variationSettings;
-      await figma.loadFontAsync(input);
-      (style as any).fontName = input;
+      await withFonts([input], () => { (style as any).fontName = input; });
     }
     if (typeof params.value.fontSize === 'number') style.fontSize = params.value.fontSize;
     if (params.value.lineHeight) style.lineHeight = params.value.lineHeight;
@@ -5345,7 +5358,7 @@ async function upsertStyle(params: any): Promise<{ id: string; name: string }> {
       if (params.value[k] === undefined) continue;
       const nv = normalizeTextDetailValue(k, params.value[k]);
       // leadingTrim / list props want the style's font loaded (no-op if already loaded).
-      try { await figma.loadFontAsync(style.fontName); } catch { /* let the setter report */ }
+      try { await loadFont(style.fontName); } catch { /* let the setter report */ }
       (style as any)[k] = nv;
     }
     if (typeof params.value.paragraphSpacing === 'number') style.paragraphSpacing = params.value.paragraphSpacing;
