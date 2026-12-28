@@ -8,6 +8,7 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 
 - `create_tree` puts each layer in its parent before it sets sizes, so "fill container" and "hug contents" work at any depth.
 - **New auto-layout frames get the size you would expect** (`create_node`, `create_tree`). A width or height that was given is kept: a 48 × 28 toggle no longer shrinks to its knob. A direction without a size hugs its content: a button no longer comes out 100 px tall. What your agent asks for (hug, fill or fixed) always wins. Frames that used a given height only as a starting size, and grew from there, now keep that height.
+- A `create_tree` that fails cleans up after itself: the layers it had made are removed, and the error says so. A layer that you or another agent put inside in the meantime is never deleted.
 - Texts no longer stall a build when the Figma tab is in the background. Each font is loaded once, not three or four times for every text.
 - `create_tree` and `replace_text` are there from the start. Nothing to load first.
 - **Hidden layers are marked, never left out.** Every read says when a layer is hidden or fully transparent, by itself or because of a layer above it. It also says when a component property, a variable or a variant decides that, so the layer is part of the component's states. Fills and strokes that draw nothing are marked too.

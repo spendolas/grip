@@ -260,7 +260,7 @@ Build a nested node subtree from one spec in a single call — reuses `create_no
 - Params: `parentId` (default current page), `index`, `spec` (req, recursive: `{ type, props?, children? }`).
 - Each layer is put in its parent before its props are set, so `layoutSizingHorizontal` / `layoutSizingVertical` `'FILL'` and `'HUG'` and `layoutPositioning: 'ABSOLUTE'` work at any depth. Figma still needs a `layoutMode` on the parent (for `'HUG'` on a frame: on the frame itself).
 - Size of a new auto-layout frame (`create_tree` and `create_node`): see `create_node`.
-- Capped at 2000 nodes per call. If a layer fails, the call stops and the layers made before it stay in the file.
+- Capped at 2000 nodes per call. If a layer fails, the call stops, the layers it had made are removed, and the error says that nothing was left behind. A layer that someone else put into the new tree meanwhile stays, with the new frames around it; the error lists the ids that remain. `create_node` does not clean up: a layer whose props fail stays in the file.
 - Returns: the created id tree.
 
 ### `delete_node`

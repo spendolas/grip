@@ -91,7 +91,7 @@ If Grip adds a hint naming a better call, use that call next time.
 
 ## When a call times out
 
-The call is probably still running and cannot be stopped. Never retry a change. Call `wait_idle {callId}`, then `get_result {callId}`, then check the document with `get_node`. On `plugin_busy`, wait the same way. Split page-sized work such as cloning a page or flattening a big tree.
+The call is probably still running and cannot be stopped. Never retry a change that timed out. (A `create_tree` that answers with an error is different: it removed its own layers, unless the error lists ids, so correct the spec and send it again.) Call `wait_idle {callId}`, then `get_result {callId}`, then check the document with `get_node`. On `plugin_busy`, wait the same way. Split page-sized work such as cloning a page or flattening a big tree.
 
 ## Linking Figma layers for the user
 

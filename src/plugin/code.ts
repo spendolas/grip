@@ -1852,11 +1852,12 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
     case 'create_tree': {
       let created = 0;
       const CAP = 2000;
+      const run: TreeRun = { made: [] };
       const build = async (spec: any, parent: BaseNode & ChildrenMixin, index?: number): Promise<any> => {
         if (++created > CAP) throw new Error(`create_tree exceeded ${CAP} nodes`);
         // Placed in its real parent before its props are set: FILL, HUG and ABSOLUTE are errors in Figma
         // on a layer that is not inside an auto-layout frame yet.
-        const node = await createByType(spec, { parent, index });
+        const node = await createByType(spec, { parent, index, run });
         const out: any = { id: node.id, name: node.name };
         if (Array.isArray(spec.children) && spec.children.length) {
           if (!hasChildren(node)) throw new Error(`${spec.type} cannot contain children`);
@@ -1871,7 +1872,16 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         if (!hasChildren(p)) throw new Error(`Parent ${params.parentId} cannot contain children`);
         parent = p as any;
       }
-      return await build(params.spec, parent, params.index);
+      const restoreParent = emptyParentSize(parent);
+      try {
+        const out = await build(params.spec, parent, params.index);
+        if (run.select) selectNode(run.select);
+        return out;
+      } catch (e) {
+        const left = removeMade(run.made);
+        restoreParent();
+        throw new Error(`${String((e as any)?.message ?? e).replace(/\.$/, '')}${left}`);
+      }
     }
     case 'replace_text': {
       const find = String(params.find);
@@ -5143,8 +5153,54 @@ function paintsFromInput(rawInput: any): Paint[] {
 
 // ---------- create / style helpers ----------
 
+// What one create_tree call has made, so that a failure can remove exactly that.
+interface TreeRun { made: SceneNode[]; select?: SceneNode }
+
+function selectNode(node: SceneNode) {
+  // Select on the page the node landed on (selection is per page); assigning
+  // an off-page node to currentPage.selection would throw.
+  (pageOf(node) ?? figma.currentPage).selection = [node];
+}
+
+// Removes the layers a failed create_tree made and returns the sentence for its error. A layer that someone else put
+// into the new tree meanwhile stays, and so do the new frames around it.
+function removeMade(made: SceneNode[]): string {
+  const mine = new Set(made.map((n) => n.id));
+  const keep = new Set<string>();
+  for (const n of made) {
+    if (n.removed || n.type === 'INSTANCE' || !hasChildren(n)) continue;   // an instance brings its own insides
+    if (!n.children.some((c) => !mine.has(c.id))) continue;
+    for (let p: BaseNode | null = n; p && mine.has(p.id); p = p.parent) keep.add(p.id);
+  }
+  const stuck: string[] = [];
+  for (const n of made) {   // parents come first and take their layers along
+    if (n.removed || keep.has(n.id)) continue;
+    try { n.remove(); } catch { stuck.push(n.id); }
+  }
+  const count = `${made.length} layer${made.length === 1 ? '' : 's'}`;
+  if (!keep.size && !stuck.length) return `. Nothing was left behind${made.length ? `: the ${count} this call had made were removed` : ''}.`;
+  return '. The layers this call had made were removed, except'
+    + (keep.size ? ` ${[...keep].join(', ')}, because someone else put a layer inside` : '')
+    + (keep.size && stuck.length ? ', and' : '')
+    + (stuck.length ? ` ${stuck.join(', ')}, which could not be removed` : '') + '.';
+}
+
+// An empty auto-layout frame that hugs shrinks to a new layer, and Figma leaves it that small when the layer goes.
+// Returns a function that puts its size back if it is empty again.
+function emptyParentSize(parent: BaseNode & ChildrenMixin): () => void {
+  const p = parent as any;
+  if (parent.children.length || !p.layoutMode || p.layoutMode === 'NONE') return () => {};
+  const { width, height, layoutSizingHorizontal: h, layoutSizingVertical: v } = p;
+  return () => {
+    if (p.removed || p.children.length || (p.width === width && p.height === height)) return;
+    p.resize(width, height);
+    p.layoutSizingHorizontal = h;
+    p.layoutSizingVertical = v;
+  };
+}
+
 // `place` (create_tree): put the node there; parentId / pageId in params are then ignored.
-async function createByType(params: any, place?: { parent: BaseNode & ChildrenMixin; index?: number }): Promise<SceneNode> {
+async function createByType(params: any, place?: { parent: BaseNode & ChildrenMixin; index?: number; run: TreeRun }): Promise<SceneNode> {
   let parent: BaseNode & ChildrenMixin = figma.currentPage;
   if (place) parent = place.parent;
   else if (params.parentId) {
@@ -5198,6 +5254,8 @@ async function createByType(params: any, place?: { parent: BaseNode & ChildrenMi
       throw new Error(`Unsupported create type: ${params.type}`);
   }
 
+  place?.run.made.push(node);
+
   // Position + size + name first so subsequent property writes see a
   // sensible base (e.g. text characters need the font loaded already).
   if (params.name) node.name = params.name;
@@ -5228,9 +5286,8 @@ async function createByType(params: any, place?: { parent: BaseNode & ChildrenMi
   settleFrameSizing(node, parent, params, propsBag);
 
   if (params.selectAfter) {
-    // Select on the page the node landed on (selection is per page); assigning
-    // an off-page node to currentPage.selection would throw.
-    (pageOf(node) ?? figma.currentPage).selection = [node];
+    if (place) place.run.select = node;   // once the whole tree is built
+    else selectNode(node);
   }
 
   return node;

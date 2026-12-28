@@ -12,7 +12,7 @@ export function fakeFigma({ editorType = 'figma' } = {}) {
   const auto = (n) => !!n && 'layoutMode' in n && n.layoutMode !== 'NONE';
   class Node {
     constructor(type, props = {}) {
-      this.id = props.id ?? `1:${seq++}`; this.type = type; this.name = props.name ?? type; this.parent = null; this._pd = {};
+      this.id = props.id ?? `1:${seq++}`; this.type = type; this.name = props.name ?? type; this.parent = null; this.removed = false; this._pd = {};
       if (type === 'PAGE') { this.children = []; this.selection = []; }
       else if (type === 'CONNECTOR') Object.assign(this, { visible: true, opacity: 1, strokes: [] });
       else {
@@ -40,6 +40,11 @@ export function fakeFigma({ editorType = 'figma' } = {}) {
       if (this.type === 'INSTANCE') throw new Error('Cannot move node. New parent is an instance or is inside of an instance');
       if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1);
       this.children.splice(i, 0, c); c.parent = this;
+    }
+    remove() {
+      if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+      const gone = (n) => { byId.delete(n.id); (n.children ?? []).forEach(gone); n.removed = true; };
+      gone(this);
     }
     getPluginData(k) { return this._pd[k] ?? ''; }
     getPluginDataKeys() { return Object.keys(this._pd); }
