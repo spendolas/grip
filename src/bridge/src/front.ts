@@ -71,14 +71,16 @@ const REVIVE = () => {
 const REVIVE_AFTER_MS = () => Number(process.env.GRIP_FRONT_REVIVE_AFTER_MS ?? 10_000);   // doubles each attempt
 const REVIVE_MAX = () => Number(process.env.GRIP_FRONT_REVIVE_MAX ?? 5);
 const UP_RESET_MS = 60_000;
+const START_MS = 60_000;                        // a bridge that is not up by then is not coming
 
-export function startBridge(entry: string): void {
+export function startBridge(entry: string): ChildProcess {
   // Never GRIP_RESTART_WAIT (we may have inherited it): with a slow first attempt a second one would wait for the
   // port, and take over when somebody stops the first on purpose. Without it, it exits when a bridge is there.
   const { GRIP_RESTART_WAIT: _, ...env } = process.env;
   const child = spawn(process.execPath, [entry, '--daemon', '--persistent'], { detached: true, stdio: 'ignore', windowsHide: true, env });
   child.on('error', () => {});
   child.unref();
+  return child;
 }
 
 // Moving to a new version. An update replaces the bridge file or the bundled Node while we run on the old ones; on
@@ -150,6 +152,7 @@ export async function runFront(port: number, ipcPath: string, pidFile: string, t
   process.on('SIGTERM', () => process.exit(0));
   let seen = Date.now();
   let upSince = Date.now(), downSince: number | null = null, attempts = 0;
+  let started: { child: ChildProcess; at: number } | null = null;
   const entry = process.argv[1] ?? '';          // the front runs as `index.js --front`: the same file starts the bridge
   const mine = onDisk(entry);
   let last = mine, lastChange = 0, notBefore = 0;
@@ -170,10 +173,13 @@ export async function runFront(port: number, ipcPath: string, pidFile: string, t
       continue;
     }
     if (downSince === null) downSince = now;
+    // One at a time: on a slow machine the last one may still be on its way up, and a second one that boots late
+    // would come up after somebody stopped the first on purpose.
+    if (started && started.child.exitCode === null && started.child.signalCode === null && started.child.pid && now - started.at < START_MS) continue;
     if (REVIVE() && attempts < REVIVE_MAX() && now - downSince >= REVIVE_AFTER_MS() * 2 ** attempts && entry && existsSync(entry)) {
       attempts++;
       process.stderr.write(`[grip] front: no bridge for ${Math.round((now - downSince) / 1000)}s, starting one (attempt ${attempts})\n`);
-      startBridge(entry);
+      started = { child: startBridge(entry), at: now };
     }
   }
   process.stderr.write('[grip] front: no bridge for a long while, exiting\n');
