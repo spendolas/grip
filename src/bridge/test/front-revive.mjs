@@ -18,6 +18,7 @@ const env = { ...process.env, HOME: home, GRIP_TEST: '1', GRIP_WS_PORT: String(w
   GRIP_IPC_PATH: process.platform === 'win32' ? `\\\\.\\pipe\\grip-front-${process.pid}` : join(home, 's.sock'), GRIP_STATUS_PATH: join(home, 'status'), GRIP_LOG_PATH: join(home, 'log'),
   GRIP_PERSISTENT: '1', GRIP_NO_UPDATE_CHECK: '1', GRIP_NO_RUNTIME: '1', GRIP_PAIRING: 'off', GRIP_FRONT_REVIVE: '1', GRIP_FRONT_REVIVE_AFTER_MS: '1500', GRIP_FRONT_GIVE_UP_MS: '30000', GRIP_FRONT_WAIT_MS: '3000' };
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+// null also while the bridge is rewriting the file, so read it once per check.
 const status = () => { try { return JSON.parse(readFileSync(env.GRIP_STATUS_PATH, 'utf8')); } catch { return null; } };
 const waitFor = async (what, pred, ms = 10_000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await pred()) return; await sleep(50); } throw new Error('timed out: ' + what); };
 const answers = () => fetch(`http://127.0.0.1:${http}/`).then((r) => r.ok, () => false);
@@ -30,20 +31,21 @@ const pids = () => { let f; try { f = Number(readFileSync(env.GRIP_STATUS_PATH +
 try {
   daemon();
   await waitFor('front', answers);
-  await waitFor('daemon status', () => !!status());
+  let first; await waitFor('daemon status', () => (first = status()));
   plugin('AAAkey1', 'Alpha'); plugin('BBBkey2', 'Beta');
   const client = new Client({ name: 't', version: '0' });
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${http}/mcp`));
   await client.connect(transport);
   const session = transport.sessionId;
-  assert.ok(Number(readFileSync(env.GRIP_STATUS_PATH + '.front', 'utf8')) !== status().pid, 'the front is its own process');
+  assert.ok(Number(readFileSync(env.GRIP_STATUS_PATH + '.front', 'utf8')) !== first.pid, 'the front is its own process');
   const call = async (name, args = {}) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
   await sleep(500);
 
   // a crash with revive on: the front starts a bridge by itself (what Windows needs; nothing else restarts it)
-  const old = status().pid;
+  let before; await waitFor('status file', () => (before = status()));
+  const old = before.pid;
   process.kill(old, 'SIGKILL');
-  await waitFor('bridge revived by the front', () => status() && status().pid !== old, 20_000);
+  await waitFor('bridge revived by the front', () => { const s = status(); return s && s.pid !== old; }, 20_000);
   await sleep(500);
   assert.equal((await call('list_files')).myBinding.state, 'unbound', 'the session works on the revived bridge');
   console.log('ok   crash: the front started a new bridge by itself');
@@ -52,7 +54,8 @@ try {
   const fpid = Number(readFileSync(env.GRIP_STATUS_PATH + '.front', 'utf8'));
   process.kill(fpid, 'SIGTERM');
   await waitFor('front stopped', async () => !(await answers()));
-  process.kill(status().pid, 'SIGTERM');
+  let last; await waitFor('status file', () => (last = status()));
+  process.kill(last.pid, 'SIGTERM');
   await sleep(2500);
   assert.ok(!(await answers()), 'nothing came back after a stop on purpose');
   console.log('ok   stopped on purpose: nothing is revived');
