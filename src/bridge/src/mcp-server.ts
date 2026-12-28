@@ -11,7 +11,7 @@ import { IDENTITY, liveIdentity } from './identity.js';
 import { FLAVOUR } from './flavour.gen.js';
 import { join } from 'node:path';
 import {
-  TOOLS, toolInputSchema, resolveToolScope, mergeToolScope, toolInScope, toolCategorySummary, toolDetail,
+  TOOLS, toolInputSchema, resolveToolScope, mergeToolScope, toolInScope, toolAnnotations, toolCategorySummary, toolDetail,
   MERGED_TOOLS, resolveMerged, FILE_ARG_TOOLS, ON_FILE_REFUSED,
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
@@ -336,6 +336,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         name: t.name,
         description: t.description,
         inputSchema: toolInputSchema(t.name),
+        annotations: toolAnnotations(t.name),
       })),
     };
   });

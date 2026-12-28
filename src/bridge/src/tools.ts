@@ -87,8 +87,36 @@ export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'set_selection', 'scroll_to', 'map_nodes', 'create_page', 'set_current_page', 'delete_page',
   'apply_style', 'set_style', 'set_variable_value', 'bind_to_variable',
   'swap_instance', 'detach_instance', 'reset_instance_overrides', 'set_text_range_property', 'load_font',
-  'export_node', 'run_script', 'get_audit',
+  'export_node', 'run_script', 'get_audit', 'create_tree', 'replace_text',
 ]);
+
+// MCP tool annotations: what an agent's app may show or ask before a call. A tool that can both read and change
+// counts as changing, and anything not listed here counts as able to delete or overwrite, so a forgotten mark is
+// never presented as safe. test/annotations.mjs holds the decision for every tool.
+const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'grip_health', 'grip_diagnose', 'list_files', 'get_page_context', 'get_result', 'wait_idle', 'snapshot', 'grip_measure', 'get_document',
+  'get_page', 'get_node', 'get_nodes', 'get_selection', 'get_styles', 'get_variables', 'get_components', 'search_nodes', 'find_with_criteria',
+  'get_plugin_data', 'get_overrides', 'get_instances', 'get_selection_colors', 'get_top_level_frame', 'get_style_consumers', 'get_publish_status',
+  'get_relaunch_data', 'get_audit', 'list_pages', 'list_fonts', 'get_styled_text_segments', 'get_text_content', 'get_text_range_bound_variable',
+  'get_annotations', 'get_deep_link', 'spring_to_normalized', 'list_animation_styles', 'get_animations', 'get_attached_connectors',
+  'get_stamp_author', 'get_slide_transition', 'list_shaders', 'get_library_usage', 'list_library_variables', 'get_image_by_hash',
+  'get_file_thumbnail_node', 'get_shared_plugin_data', 'get_active_users', 'get_current_user', 'get_buzz_asset_type',
+]);
+// Adds something new, or only moves what the session or the user looks at.
+const ADDITIVE_TOOLS: ReadonlySet<string> = new Set([
+  'set_active_file', 'grip_load_tools', 'grip_capabilities', 'copy_between_files', 'subscribe', 'load_font', 'load_brushes', 'create_node',
+  'create_tree', 'clone_node', 'create_section', 'create_page', 'create_component_set', 'create_slot', 'create_node_from_svg', 'create_sticky',
+  'create_connector', 'create_shape_with_text', 'create_table', 'create_slide', 'create_slide_row', 'create_page_divider', 'create_gif',
+  'create_video', 'create_link_preview', 'create_slice', 'create_code_block', 'create_image_from_url', 'upload_image', 'upload_image_from_path',
+  'upload_image_begin', 'upload_image_chunk', 'upload_image_finish', 'import_component_by_key', 'import_component_set_by_key', 'import_style_by_key',
+  'import_variable_by_key', 'import_shader', 'extend_library_collection_by_key', 'set_selection', 'scroll_to', 'set_viewport', 'set_current_page',
+  'set_skip_invisible_instance_children', 'ui', 'notify', 'open_external_url', 'commit_undo', 'save_version',
+]);
+
+export function toolAnnotations(name: string): { readOnlyHint: boolean; destructiveHint: boolean } {
+  const readOnlyHint = READ_ONLY_TOOLS.has(name);
+  return { readOnlyHint, destructiveHint: !readOnlyHint && !ADDITIVE_TOOLS.has(name) };
+}
 
 // --- Tool merging (phase 3): collapse "N verbs on one object" clusters into
 // a single {op}/{target}-dispatched tool at the bridge surface only. The
@@ -313,13 +341,14 @@ const RichRead = {
 export const TOOLS: ToolDef[] = [
   {
     name: 'grip_health',
-    description: 'Probe bridge + plugin state. Returns { role, leaderPid, pluginCount, pluginsReady, pendingCount, plugins[], session: { id, activeFileId, subscriptions } }. Safe to call without a plugin connected — use it before writes to confirm path is alive.',
-    detail: "Also returns session.bind (what this agent is bound to, null = unbound), session.binding ({state:'live'|'waiting'|'unbound', target?, sessionId?, fileName?, reason?}, same as list_files myBinding), otherAgents (how many other agents are connected to this bridge; a count only) and plugins[].stableKey (false for a window whose file has no unique key, fileKey \"0:0\").",
+    description: 'Bridge and plugin state: role, plugins[], pendingCount, your session and its binding. Works with no plugin connected; use it before writes to confirm the path is alive.',
+    detail: "Returns { role, leaderPid, pluginCount, pluginsReady, pendingCount, plugins[], session: { id, activeFileId, subscriptions } }. Also returns session.bind (what this agent is bound to, null = unbound), session.binding ({state:'live'|'waiting'|'unbound', target?, sessionId?, fileName?, reason?}, same as list_files myBinding), otherAgents (how many other agents are connected to this bridge; a count only) and plugins[].stableKey (false for a window whose file has no unique key, fileKey \"0:0\").",
     schema: z.object({}),
   },
   {
     name: 'grip_diagnose',
-    description: 'Full forensic dump when grip feels stuck or stalls. Returns process metrics (pid, uptime, cpu, memMb), eventLoopLagMs at this instant, plugin states with lastPongMsAgo, pending request count, your MCP session state, and a tail of the bridge log. No plugin round-trip — always safe.',
+    description: 'Dump for when Grip feels stuck: process metrics, event-loop lag, plugin states, pending calls, your session, log tail. No plugin round-trip, always safe.',
+    detail: 'Returns process metrics (pid, uptime, cpu, memMb), eventLoopLagMs at this instant, plugin states with lastPongMsAgo, the pending request count, your MCP session state and a tail of the bridge log.',
     schema: z.object({}),
   },
   {
@@ -331,8 +360,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_active_file',
-    description:
-      "Bind this agent to a Figma file — all subsequent tool calls route there, regardless of how many other files are open. The binding persists across plugin reconnects, so pin for any multi-call task. `target` accepts a fileKey, an exact file name, a sessionId, or a figma.com URL; a not-yet-open file binds deferred. Returns `{ bound, resolved }` (plus the open-file list when unresolved, so a typo is obvious). Call grip_capabilities {tool:'set_active_file'} for reconnect handling, ambiguity rules, and the GRIP_FILE launch-time alternative.",
+    description: "Bind this agent to a Figma file: every later call goes there, across plugin reconnects, whatever else is open. `target`: a fileKey, exact file name, sessionId or figma.com URL; a file that is not open yet binds deferred. Returns `{ bound, resolved }`, plus the open files when unresolved. Call grip_capabilities {tool:'set_active_file'} for reconnects, ambiguity and the GRIP_FILE launch setting.",
     detail:
       "How the persistence works: on a plugin reconnect the binding re-resolves to that file's newest live session (not a fixed session id), and a bound agent moves to a newer live window of the same file as soon as one says hello. Note: a call issued in the brief instant a reconnect is mid-flight can still return `plugin_reconnected`: that error is RETRYABLE (just call again); it does NOT mean reload Figma. Unbound agents (relying on single-open-file auto-routing) are more exposed to that window; bind to avoid it. If the file isn't open yet the binding is held (deferred) and resolves when it connects. A file name matching >1 open file/window errors `ambiguous_file_name` listing the candidates (name, fileKey, sessionId): bind by the fileKey or the sessionId instead. Files with no stable key (local or unsaved files report fileKey \"0:0\") are never bound by \"0:0\" (that errors `not_a_file_key`): a name target stays a name bind, a sessionId target binds that window and falls back to its file name if the window respawns. The result carries `warnings[]` when another agent is already bound to the same file (edits can collide). (Launchers can skip this by starting the agent with env GRIP_FILE=<key|name|url> over stdio, or `?file=<key|name|url>` on the HTTP /mcp URL.)",
     schema: z.object({ target: z.string() }),
@@ -451,7 +479,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_page_context',
-    description: "Cheap 'where am I' probe. Returns { file: {key, name}, page: {id, name}, selectionCount, bind } for the currently-routed plugin session — no node tree, no round-trip cost. Call before page-scoped reads when unsure which file/page is active. Call grip_capabilities {tool:'get_page_context'} for the empty-result caveat.",
+    description: "Cheap 'where am I': { file, page, selectionCount, bind }, no node tree. Call it before page-scoped reads when unsure which file or page is active. Call grip_capabilities {tool:'get_page_context'} for the empty-result caveat.",
     detail: "`bind` is this agent's file binding ({ target, resolved, state } or null when unbound); `binding` is always present: {state:'live'|'deferred'|'unbound', target?, sessionId?, reason?}, read from the router after the call (live = bound and routing to sessionId; unbound = auto-routed because exactly one file is open). Page-scoped reads (e.g. get_selection, search_nodes) return [] on a wrong page/file, not an error: an empty result from those means 'nothing here', not 'wrong page', only if this probe confirms you're on the file/page you intended.",
     schema: z.object({}),
   },
@@ -646,8 +674,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'create_tree',
     category: 'write',
-    description:
-      "Build a nested node subtree from one spec in a single call. spec = { type, props?, children? } (recursive), plus any create_node top-level fields (name, x, y, width, height, componentId, selectAfter) — they pass through per-node. type:'INSTANCE' requires componentId. Reuses create_node's type factory + set_node_property for props. Capped at 2000 nodes. Returns the created id tree.",
+    description: "Build nested layers from one spec, in one call and one undo step: {parentId?, spec:{type, props?, children?}}, recursive. Every level also takes create_node's fields (name, x, y, width, height, componentId for an INSTANCE). Returns the id tree. Max 2000 layers.",
+    detail: "spec = { type, props?, children? }, nested as deep as needed. `type` and the per-layer fields are those of create_node (name, x, y, width, height, componentId, selectAfter); type:'INSTANCE' requires componentId. `props` takes any set_node_property values. Each layer is put in its parent before its props are set, so layoutSizingHorizontal / layoutSizingVertical 'FILL' and 'HUG' and layoutPositioning 'ABSOLUTE' work at any depth, as long as the parent (for HUG on a frame: the frame itself) has a layoutMode; Figma refuses them otherwise. If a layer fails, the call stops there and the layers made before it stay in the file: read them or undo before you try again.",
     schema: z.object({
       parentId: z.string().optional(),
       index: z.number().int().nonnegative().optional(),
@@ -1353,7 +1381,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'replace_text', category: 'text',
-    description: "Bulk find/replace text across TEXT nodes in a bounded, font-loading loop (no run_script). find/replace are literal unless regex:true. Scope: current page, scope subtree, pageId, or allPages. Returns {matched, changed, truncated}.",
+    description: 'Find and replace text across TEXT layers; loads the fonts itself. Literal unless regex:true. Scope: current page, scope (subtree), pageId or allPages. Returns {matched, changed, truncated}.',
     schema: z.object({
       find: z.string(),
       replace: z.string(),

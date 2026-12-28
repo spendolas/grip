@@ -53,8 +53,9 @@ const listFor = (spec) => {
   return TOOLS.map((t) => t.name).filter((n) => toolInScope(n, scope));
 };
 const core = listFor(null);
-assert.ok(core.length >= 40 && core.length <= 49, `core list size unexpected: ${core.length}`);
+assert.ok(core.length >= 40 && core.length <= 51, `core list size unexpected: ${core.length}`);
 assert.ok(core.includes('grip_health') && core.includes('run_script'));
+assert.ok(core.includes('create_tree') && core.includes('replace_text'), 'building and replacing text need no loading');
 assert.ok(!core.includes('animation_style'));
 assert.strictEqual(listFor('all').length, TOOLS.length, 'all must list every tool');
 assert.ok(listFor('read').includes('grip_health') && !listFor('read').includes('run_script'));
@@ -101,6 +102,7 @@ const coreDescBytes = TOOLS.filter((t) => _tis(t.name, _rs('core'))).reduce((a, 
 // (7100 -> 7300 when the meta tool on_file, always in scope, was added: +215 bytes. No existing description was touched.)
 // (7300 -> 7500 when the meta tool copy_between_files, always in scope, was added: +171 bytes. No existing description was touched.)
 // (7700 -> 8100 in 0.15.1, 8100 -> 8200 in 0.15.2 for get_audit joining core: the run_script description now carries the want->call table and the skill pointer.)
+// (0.18.0: create_tree and replace_text joined core within the same 8200; five descriptions were shortened to make room.)
 // (7500 -> 7700 when the meta tool snapshot, always in scope, was added. No existing description was touched.)
 assert.ok(coreDescBytes < 8200, `core description bytes should drop below 8200, got ${coreDescBytes}`);
 
