@@ -43,9 +43,9 @@ export function categoryIndexLine(scope: ToolScope): string {
 export interface Recipe { id: string; words: string[]; tools: string[]; hint: string }
 
 export const RECIPES: Recipe[] = [
-  { id: 'image', words: ['image', 'picture', 'photo', 'png file', 'jpg', 'jpeg', 'icon file', 'upload', 'local file', 'from disk', 'bitmap'],
+  { id: 'image', words: ['image', 'picture', 'photo', 'png file', 'jpg', 'jpeg', 'icon file', 'upload', 'local file', 'from disk', 'bitmap', 'svg file', 'svg files', 'icons from disk'],
     tools: ['upload_image_from_path', 'upload_image', 'get_image_by_hash'],
-    hint: "upload_image_from_path {path} (home or temp folders, not ~/Library) returns imageHash; use it as {type:'IMAGE', imageHash, scaleMode:'FILL'} in the fills of a RECTANGLE or FRAME (create_node props.fills or set_node_property). Inside run_script, importImage('/abs/path.png') is replaced by that hash before the script runs (literal path only). fetch and createImageAsync(url) are blocked in the plugin." },
+    hint: "upload_image_from_path {paths:[...]} (up to 50 files; home or temp folders, not ~/Library) gives an imageHash per image and a layer per .svg; use the hash as {type:'IMAGE', imageHash, scaleMode:'FILL'} in the fills of a RECTANGLE or FRAME (create_node props.fills or set_node_property). Inside run_script, importImage('/abs/path.png') is replaced by that hash before the script runs (literal path only). fetch and createImageAsync(url) are blocked in the plugin." },
   { id: 'autolayout', words: ['auto-layout', 'auto layout', 'autolayout', 'layout', 'spacing', 'padding', 'gap', 'align', 'hug', 'fill container', 'responsive'],
     tools: ['set_node_property', 'map_nodes'],
     hint: "set_node_property on a FRAME: layoutMode HORIZONTAL|VERTICAL (GRID for CSS grid), itemSpacing, paddingTop/Right/Bottom/Left, primaryAxisAlignItems, counterAxisAlignItems, layoutWrap; on children layoutSizingHorizontal/Vertical FIXED|HUG|FILL. Same change on many layers: map_nodes {query, set}." },
@@ -66,7 +66,7 @@ export const RECIPES: Recipe[] = [
     hint: 'replace_text for find/replace across layers (loads fonts itself); set_text_range_property for per-range styling; load_font before writing characters in run_script.' },
   { id: 'vector', words: ['vector', 'boolean', 'union', 'subtract', 'flatten', 'svg', 'path', 'outline', 'shape'],
     tools: ['create_node_from_svg', 'boolean_operation', 'flatten_nodes', 'outline_stroke', 'set_vector_network'],
-    hint: 'create_node_from_svg {svg} imports markup as layers; boolean_operation {op: UNION|SUBTRACT|INTERSECT|EXCLUDE}; flatten_nodes; outline_stroke; set_vector_network for exact paths.' },
+    hint: 'create_node_from_svg {svg} imports markup as layers (for .svg files: upload_image_from_path); boolean_operation {op: UNION|SUBTRACT|INTERSECT|EXCLUDE}; flatten_nodes; outline_stroke; set_vector_network for exact paths.' },
   { id: 'library', words: ['library', 'remote', 'published', 'team library', 'shader'],
     tools: ['import_component_by_key', 'import_style_by_key', 'import_variable_by_key', 'get_library_usage'],
     hint: 'import_component_by_key / import_style_by_key / import_variable_by_key bring library assets into the file by key; get_library_usage shows what a file uses.' },

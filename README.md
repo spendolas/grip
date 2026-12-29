@@ -245,6 +245,12 @@ Grip works through a Figma plugin, so it can do what Figma lets a plugin do, and
 
 What Grip reads has limits too. It marks layers that are hidden or fully transparent, but it does not work out that a layer is covered by another one or cut off by its frame. For that your agent looks at an exported picture.
 
+### Files on your computer
+
+- **Exports** can go to any normal folder: your project, Dropbox or another cloud folder, another drive, `/tmp`. Hidden and system folders are refused, and an existing file is only replaced when your agent asks for that explicitly.
+- **Grip keeps a list of every file it writes for an agent.** Ask your agent which files Grip made, or to clean them up. Cleaning moves them to the Trash. Files changed since then, and files that were there before Grip, are left alone. Exports without a chosen place go to Grip's own temp folder and are deleted after 5 days.
+- **Uploads:** your agent can put up to 50 images and SVG files into Figma in one call. Grip first checks that each file really is an image, or an SVG without scripts or outside links. It reads only your home and temp folders, never hidden folders or `~/Library`.
+
 ## Pairing
 
 A fresh install makes pairing required but opens no window by itself. Import the plugin in Figma (Plugins → Development → Import plugin from manifest…, the installer prints the path, copies it to your clipboard and selects the file), run it, then press Enter in the installer (or run `~/.grip/runtime/node ~/.grip/grip-bridge.mjs pair --wait`): that opens a 5 minute window and waits until the plugin has paired. They share a secret, stored in the plugin's own storage and in `~/.grip/pairing.json` (owner-only). After that the bridge only accepts a plugin that proves it has the secret, and the plugin only talks to a bridge that proves it too, so a web page or another program on the machine cannot pose as either. Nothing else to do on the normal path. (An install that predates pairing keeps the old behaviour, where the first updated plugin that connects pairs itself, until you run `pair --require`.)

@@ -33,8 +33,8 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | Create variables, modes, collections | `variable`, `variable_mode`, `variable_collection` | `variables` |
 | Build components and variants | `create_component_from_node`, `create_component_set` | `components` |
 | Use a library component by key | `import_component_by_key` | `library` |
-| Put a local image into Figma | `upload_image_from_path`, then use its `imageHash` in an IMAGE fill. In a script: `importImage('/abs/path.png')` | `assets` |
-| SVG, boolean, flatten | `create_node_from_svg`, `boolean_operation`, `flatten_nodes` | `vector` |
+| Put images or SVG files from disk into Figma | `upload_image_from_path {paths:[...]}`, up to 50 in one call. An image gives an `imageHash` for an IMAGE fill; an `.svg` becomes a layer. In a script: `importImage('/abs/path.png')` | `assets` |
+| SVG text, boolean, flatten | `create_node_from_svg`, `boolean_operation`, `flatten_nodes` | `vector` |
 | List pages | `list_pages` | `read` |
 | Audit a page or subtree | `get_audit` | |
 | Read annotations; read or draw measurements | `get_annotations`, `measurement {op:'list'}` / `{op:'add'}` | `devmode` |
@@ -65,7 +65,9 @@ These are defaults. If the user asks for something else, such as a quick sketch 
 
 ## Look once, at the end
 
-When the whole task is finished and it changed how something looks, export the finished frame once with `export_node {nodeId, format:'PNG'}` and look at the picture before you say it is done. Check for clipped text, overlaps, wrong fonts and leftover placeholders. One look per task, not one per change: along the way, check facts by reading. **Leave out `path`**: Grip writes a temp file and returns where it is. Pass a `path` only when the user wants the file, inside the home folder and not through `~/Library` or a hidden folder; `/tmp` may be refused.
+When the whole task is finished and it changed how something looks, export the finished frame once with `export_node {nodeId, format:'PNG'}` and look at the picture before you say it is done. Check for clipped text, overlaps, wrong fonts and leftover placeholders. One look per task, not one per change: along the way, check facts by reading. **Leave out `path`**: Grip writes a temp file and returns where it is. Pass a `path` only when the user wants to keep the file. Any normal folder works: the project folder, Dropbox and other cloud folders, another drive, `/tmp`. Hidden and system folders are refused. If a folder is refused, choose another one or leave out `path`; do not work around it with a script.
+
+Grip keeps a list of the files it wrote. When the user asks what is there, or to tidy up, use `grip_update {action:'files'}`, show them the list, and only after their yes `grip_update {action:'clean_files', paths:[...]}`: it moves files to the Trash, and leaves alone what was changed since. Files Grip put in its own temp folder go by themselves after 5 days.
 
 ## When Figma says no
 

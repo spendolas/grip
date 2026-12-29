@@ -22,6 +22,7 @@ export const SHIPPED_SKILLS = [
   '4b9533a73b5100f2026750a3b83e4a256efcad2ef54e91e38c489b783d068ce5',   // 0.17.0
   'eb8eb500174736da04725a0ca5971519f9c047688120ebb1da5d48688f5128be',   // 0.17.0
   'c0cc7b44ecd5a879475f281bd0b2f7fa0d4ee7609f2da3d7f6e2c222fcf8b163',   // 0.18.0
+  'fb30a930783d3e2bd4be0cc6c90a90cc09af551750e27064ceb57be8c334b197',   // 0.19.0
 ];
 
 export const skillHash = (text: string): string => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
