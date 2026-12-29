@@ -27,7 +27,7 @@ globalThis.fetch = async (url, init) => { asked.push({ url: String(url), init })
 const answer = (status, body, headers = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
 
 const T = await import('../dist/figma-token.js');
-const { runFigmaTokenCli, readHidden, addToken } = await import('../dist/figma-token-cli.js');
+const { runFigmaTokenCli, readHidden, addToken, askMacBox, boxScript, BOX_TEXT } = await import('../dist/figma-token-cli.js');
 const { shapeComments, readComments } = await import('../dist/figma-comments.js');
 const { WebSocket } = await import('ws');
 const { PluginBridge } = await import('../dist/ws-server.js');
@@ -98,6 +98,28 @@ const fails = async (fn, code) => { try { await fn(); } catch (e) { said += e.me
   assert.strictEqual(await run('\u001b[200~' + SECRET, '\u001b[201~', '\r'), SECRET, 'a bracketed paste');
   assert.strictEqual(await run('abd\u007fc\n'), 'abc');
   assert.strictEqual(await run('abc\u0003'), null);
+}
+
+// ---- 3b. the Mac password box: same limits stated, the token only ever in the pipe from the system's own dialog
+{
+  const box = async (a, extra = {}) => { const lines = []; const code = await runFigmaTokenCli(['node', 'grip', 'figma-token', '--dialog', ...(extra.args ?? [])], { out: (l) => lines.push(l), isTerminal: false, askHidden: async () => assert.fail('no prompt'), ...(a ? { askBox: async (m) => { shown = m; return a; } } : {}) }); const text = lines.join('\n'); said += text; return { code, text }; };
+  let shown = '';
+  const before = readFileSync(T.tokenPath(), 'utf8');
+  reply = () => noScope('file_comments:read');
+  const r = await box({ token: SECRET + '\n' }); assert.strictEqual(r.code, 0, r.text); assert.match(r.text, /Works: read comments/); assert.match(r.text, /Missing: search library/);
+  for (const w of ['optional', 'file_comments:read', '90 days', 'View and Collab seats', 'could read it too', 'nowhere else']) assert.ok(shown.includes(w), w);
+  const kept = readFileSync(T.tokenPath(), 'utf8'); assert.ok(kept.includes(SECRET) && before.includes(SECRET));
+  for (const [a, say] of [[{ none: 'cancelled' }, /Cancelled/], [{ token: ' ' }, /Cancelled/], [{ none: 'timeout' }, /10 minutes/], [{ none: 'unavailable' }, /in a terminal instead/]]) { const x = await box(a); assert.strictEqual(x.code, 1); assert.match(x.text, say); }
+  assert.strictEqual((await box(null)).code, 2, 'not on other systems'); assert.strictEqual((await box({ token: SECRET }, { args: [SECRET] })).code, 2);
+  assert.strictEqual(readFileSync(T.tokenPath(), 'utf8'), kept);
+  let ran; const fake = (err, out, errOut = '') => (file, args, opts, cb) => { ran = { file, args }; cb(err, out, errOut); };
+  assert.deepStrictEqual(await askMacBox('m', 5, fake(null, 'A' + SECRET + '\n')), { token: SECRET }); assert.strictEqual(ran.file, '/usr/bin/osascript'); assert.ok(!ran.args.join(' ').includes(SECRET));
+  assert.deepStrictEqual(await askMacBox('m', 5, fake(null, 'T\n')), { none: 'timeout' });
+  assert.deepStrictEqual(await askMacBox('m', 5, fake(new Error(SECRET), '', 'execution error: User canceled. (-128)')), { none: 'cancelled' });
+  assert.deepStrictEqual(await askMacBox('m', 5, fake(new Error(SECRET), 'A' + SECRET, 'No user interaction allowed. (-1713)')), { none: 'unavailable' });
+  assert.match(boxScript('a "b" \\ c\nd'), /display dialog "a \\"b\\" \\\\ c\\nd" with title .*with hidden answer/);
+  // the system reads the real script without opening anything
+  if (process.platform === 'darwin') { const c = spawnSync('/usr/bin/osacompile', ['-o', join(home, 'box.scpt'), '-e', boxScript(BOX_TEXT)], { encoding: 'utf8' }); assert.strictEqual(c.status, 0, c.stderr); rmSync(join(home, 'box.scpt')); }
 }
 
 // ---- 4. where it may go

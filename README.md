@@ -262,6 +262,8 @@ Grip needs no Figma token. If you add one, Grip also talks to api.figma.com, and
 ~/.grip/runtime/node ~/.grip/grip-bridge.mjs figma-token
 ```
 
+On a Mac you can add `--dialog`: a password box opens instead, and your agent can open it for you if you don't use a terminal. The token goes straight to Grip, not through the chat.
+
 The command says which permissions to tick in Figma (Settings → Security → Personal access tokens) and asks for the token at a hidden prompt. `--status` shows whether one is stored, `--remove` deletes it and the library links. Never paste a token into a chat with your agent: Grip has no way to take it from there.
 
 Know this before you set it up:

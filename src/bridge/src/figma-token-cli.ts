@@ -1,8 +1,10 @@
-// `node ~/.grip/grip-bridge.mjs figma-token [--status|--remove|--add-library <link>|--remove-library <link>]`
+// `node ~/.grip/grip-bridge.mjs figma-token [--dialog|--status|--remove|--add-library <link>|--remove-library <link>]`
 //
-// The only way a Figma token gets into Grip: typed or pasted by the user at a hidden prompt in a terminal. It is
+// The only way a Figma token gets into Grip: typed or pasted by the user, at a hidden prompt in a terminal or in the
+// password box of macOS (--dialog, which an agent may open for someone who does not use a terminal). It is
 // refused as an argument (shell history) and through a pipe (the command that fills the pipe ends up in history or in
 // an agent's log). Works through files under GRIP_HOME only and never starts a daemon.
+import { execFile } from 'node:child_process';
 import {
   FigmaApiError, LIMITS_TEXT, askFigma, hasToken, looksLikeToken, readState, removeToken, saveToken, tokenAddedAt, tokenCommand, tokenSupported, updateState,
 } from './figma-token.js';
@@ -22,8 +24,11 @@ export interface TokenIo {
   out(line: string): void;
   isTerminal: boolean;
   askHidden(question: string): Promise<string | null>;   // null = cancelled
+  askBox?(message: string): Promise<BoxAnswer>;           // absent = no such box on this system
   fetchImpl?: typeof fetch;
 }
+
+export type BoxAnswer = { token: string } | { none: 'cancelled' | 'timeout' | 'unavailable' };
 
 const DAY = 86_400_000;
 
@@ -31,11 +36,11 @@ export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo(
   const rest = argv.slice(3);
   if (!tokenSupported()) { io.out('This build of Grip has no Figma token support.'); return 1; }
   if (rest.length === 2 && (rest[0] === '--add-library' || rest[0] === '--remove-library')) return library(rest[0] === '--add-library', rest[1]!, io);
-  const unknown = rest.filter((a) => !['--status', '--remove'].includes(a));
+  const unknown = rest.filter((a) => !['--status', '--remove', '--dialog'].includes(a));
   if (unknown.length) {
     // Never repeats the argument: it may be the token.
     io.out('Nothing was saved. Do not put a token on the command line: it stays in your shell history. If you just did, revoke it in Figma and make a new one.');
-    io.out(`Run ${tokenCommand()} without anything after it and paste the token when asked. Also: --status, --remove, --add-library <link>, --remove-library <link>.`);
+    io.out(`Run ${tokenCommand()} without anything after it and paste the token when asked. Also: ${process.platform === 'darwin' ? '--dialog, ' : ''}--status, --remove, --add-library <link>, --remove-library <link>.`);
     return 2;
   }
   if (rest.includes('--status')) return status(io);
@@ -45,8 +50,10 @@ export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo(
     if (had) io.out('The token itself still works until you revoke it: Figma, Settings, Security, Personal access tokens.');
     return 0;
   }
+  if (rest.includes('--dialog')) return dialog(io);
   if (!io.isTerminal) {
     io.out('Run this yourself in a terminal window: the token is typed at a hidden prompt, so that it never passes through a chat or a log.');
+    if (io.askBox) io.out('Or add --dialog: that opens a password box on this Mac.');
     return 2;
   }
   io.out('This gives Grip your own Figma access token. Optional: everything else in Grip works without it.');
@@ -66,6 +73,46 @@ export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo(
   const token = (typed ?? '').trim();
   if (!token) { io.out('Cancelled. Nothing was saved.'); return 1; }
   return addToken(token, io.out, io.fetchImpl);
+}
+
+// What the user must know before giving a token, in the box itself: there is no terminal to read it in.
+export const BOX_TEXT = [
+  'Paste your own Figma access token. This is optional: Grip works without one.',
+  `In Figma: Settings > Security > Personal access tokens > Generate new token. Tick only:\n${SCOPES.map((s) => `    ${s.scope}`).join('\n')}`,
+  LIMITS_TEXT,
+  'A token lasts 90 days at most. It is stored in a file only your account can read, but an agent that can run commands on this Mac could read it too. Grip sends it to api.figma.com and nowhere else.',
+].join('\n\n');
+
+async function dialog(io: TokenIo): Promise<number> {
+  if (!io.askBox) { io.out(`The password box exists only on a Mac. Run ${tokenCommand()} in a terminal instead.`); return 2; }
+  io.out('A password box is open on this Mac. The user pastes the token there; it does not pass through this window.');
+  const a = await io.askBox(BOX_TEXT);
+  if ('token' in a && a.token.trim()) return addToken(a.token.trim(), io.out, io.fetchImpl);
+  const why = 'token' in a ? 'cancelled' : a.none;
+  io.out(why === 'timeout' ? 'Nobody answered within 10 minutes, so the box closed. Nothing was saved.'
+    : why === 'unavailable' ? `The box could not be opened (no desktop session here?). Nothing was saved. Run ${tokenCommand()} in a terminal instead.`
+    : 'Cancelled. Nothing was saved.');
+  return 1;
+}
+
+const BOX_WAIT_S = 600;
+const quoted = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
+export const boxScript = (message: string, waitS = BOX_WAIT_S): string => [
+  'tell me to activate',
+  `set r to display dialog ${quoted(message)} with title "Grip: Figma token" default answer "" with hidden answer buttons {"Cancel", "Save"} default button "Save" cancel button "Cancel" giving up after ${waitS}`,
+  'if gave up of r then return "T"',
+  'return "A" & text returned of r',
+].join('\n');
+
+// The answer comes back through a private pipe from the system's own osascript, never through an argument or a file.
+export function askMacBox(message: string, waitS = BOX_WAIT_S, run: typeof execFile = execFile): Promise<BoxAnswer> {
+  return new Promise((resolve) => {
+    run('/usr/bin/osascript', ['-e', boxScript(message, waitS)], { encoding: 'utf8', timeout: (waitS + 30) * 1000 }, (err, stdout, stderr) => {
+      if (err) return resolve({ none: /-128\b/.test(String(stderr)) ? 'cancelled' : 'unavailable' });   // -128 = Cancel. The error itself is not passed on.
+      const out = String(stdout).replace(/\n$/, '');
+      resolve(out === 'T' ? { none: 'timeout' } : out[0] === 'A' ? { token: out.slice(1) } : { none: 'unavailable' });
+    });
+  });
 }
 
 // Shared by every way in: check the shape, ask Figma once, save, say what works.
@@ -185,5 +232,6 @@ function terminalIo(): TokenIo {
     out: (l) => { process.stdout.write(l + '\n'); },
     isTerminal: !!process.stdin.isTTY && !!process.stdout.isTTY,
     askHidden: (q) => readHidden(q),
+    ...(process.platform === 'darwin' ? { askBox: (m: string) => askMacBox(m) } : {}),
   };
 }

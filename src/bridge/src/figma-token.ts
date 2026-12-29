@@ -101,7 +101,7 @@ export class FigmaApiError extends Error {
   constructor(public code: FigmaErrorCode, message: string, public info: { retryAfterS?: number; scopes?: string[] } = {}) { super(`${code}: ${message}`); }
 }
 
-export const NOT_SET_UP = (): string => `Not set up. Grip can read Figma comments and search library components and styles with the user's own Figma access token, and works fully without one. The user runs this themselves in a terminal: ${tokenCommand()} (never ask for the token in chat).`;
+export const NOT_SET_UP = (): string => `Not set up. Grip can read Figma comments and search library components and styles with the user's own Figma access token, and works fully without one. The user runs this themselves in a terminal: ${tokenCommand()} (never ask for the token in chat).${process.platform === 'darwin' ? ' If they want one and do not use a terminal, you may run the same command with --dialog: it opens a password box on their Mac.' : ''}`;
 
 const KEY = '[A-Za-z0-9_-]{1,128}';
 const ALLOWED: ReadonlyArray<{ name: string; path: RegExp }> = [
