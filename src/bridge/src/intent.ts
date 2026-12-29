@@ -7,7 +7,7 @@
 //      and returns the tools plus the categories that must be loaded.
 // A new category needs one CATEGORY_KEYWORDS entry (a test fails otherwise); recipes are optional.
 
-import { TOOL_CATEGORIES, categoryOf, toolInScope, type ToolCategory, type ToolScope } from './tools.js';
+import { TOOL_CATEGORIES, categoryOf, toolInScope, tokenToolHidden, type ToolCategory, type ToolScope } from './tools.js';
 
 export const CATEGORY_KEYWORDS: Record<Exclude<ToolCategory, 'meta'>, string[]> = {
   read: ['inspect', 'audit', 'instances'],
@@ -28,13 +28,20 @@ export const CATEGORY_KEYWORDS: Record<Exclude<ToolCategory, 'meta'>, string[]> 
   storage: ['plugin data', 'client storage'],
   subscribe: ['events'],
   misc: ['undo', 'notify', 'versions', 'code blocks', 'users'],
+  figma_api: ['read comments'],
 };
 
+// The tools that need the user's Figma token. Without one Grip never brings them up by itself; only somebody who asks
+// for what they do hears `notSetUp`. null = this build has no token support, so not even that.
+export interface TokenTools { ready: boolean; notSetUp: string | null }
+const NO_TOKEN: TokenTools = { ready: false, notSetUp: null };
+
 // The unloaded categories only, so the line shrinks as a session loads more.
-export function categoryIndexLine(scope: ToolScope): string {
+export function categoryIndexLine(scope: ToolScope, token: TokenTools = NO_TOKEN): string {
   const parts: string[] = [];
   for (const c of Object.keys(CATEGORY_KEYWORDS) as Array<keyof typeof CATEGORY_KEYWORDS>) {
     if (TOOL_CATEGORIES[c].some((n) => toolInScope(n, scope))) continue;
+    if (c === 'figma_api' && !token.ready) continue;
     parts.push(`${c} (${CATEGORY_KEYWORDS[c].slice(0, 3).join(', ')})`);
   }
   return parts.length ? `Not loaded in this session: ${parts.join('; ')}.` : '';
@@ -109,6 +116,9 @@ export const RECIPES: Recipe[] = [
   { id: 'read_annotations', words: ['read annotation', 'get annotation', 'list annotation', 'see annotation', 'show annotation', 'existing annotation', 'what annotation', 'read note', 'read measurement', 'get measurement', 'list measurement', 'show measurement'],
     tools: ['get_annotations', 'annotation_category', 'measurement'],
     hint: 'get_annotations {nodeId} reads the annotations on a layer; annotation_category {op:list} lists their categories; measurement {op:list} or {op:for_node, nodeId} reads measurements.' },
+  { id: 'comments', words: ['comment', 'read comment', 'get comment', 'comment thread', 'feedback', 'review comment'],
+    tools: ['figma_comments'],
+    hint: 'figma_comments reads the open comment threads on the file, with replies and the layer each is pinned to. One call is one request against Figma\'s limits.' },
 ];
 
 function norm(s: string): string {
@@ -141,7 +151,7 @@ export interface NeedResult { matches: NeedMatch[]; load: string[] }
 
 // Merged tools (variable {op}, table_op ...) live in TOOL_CATEGORIES under their merged name, so
 // categoryOf works for every recipe tool; a recipe naming a tool that no longer exists fails the test.
-export function matchNeed(need: string, scope: ToolScope): NeedResult {
+export function matchNeed(need: string, scope: ToolScope, token: TokenTools = NO_TOKEN): NeedResult {
   const matches: NeedMatch[] = [];
   const load = new Set<string>();
   for (const raw of splitNeed(need)) {
@@ -152,6 +162,10 @@ export function matchNeed(need: string, scope: ToolScope): NeedResult {
       for (const w of r.words) if (wordHit(part, w)) score += w.includes(' ') || w.includes('-') ? 2 : 1;
       for (const t of r.tools) if (part.includes(' ' + t.replace(/_/g, ' ') + ' ') || part.includes(' ' + t + ' ')) score += 3;
       if (score > 0 && (!best || score > best.score)) best = { r, score };
+    }
+    if (best && best.r.tools.some((t) => tokenToolHidden(t, token.ready))) {
+      matches.push(token.notSetUp ? { need: raw, recipe: best.r.id, tools: [], hint: token.notSetUp, matched: true } : { need: raw, tools: [], matched: false });
+      continue;
     }
     if (best) {
       const tools = best.r.tools.map((name) => {
@@ -168,7 +182,7 @@ export function matchNeed(need: string, scope: ToolScope): NeedResult {
       .filter((c) => CATEGORY_KEYWORDS[c].some((w) => wordHit(part, w)) || wordHit(part, c));
     const byName = (Object.keys(TOOL_CATEGORIES) as string[]).flatMap((c) => (TOOL_CATEGORIES as Record<string, string[]>)[c]!)
       .filter((n) => n.split('_').filter((x) => x.length >= 4).some((x) => wordHit(part, x))).slice(0, 5);
-    const names = [...new Set([...cats.flatMap((c) => TOOL_CATEGORIES[c].slice(0, 4)), ...byName])].slice(0, 6);
+    const names = [...new Set([...cats.flatMap((c) => TOOL_CATEGORIES[c].slice(0, 4)), ...byName])].filter((n) => !tokenToolHidden(n, token.ready)).slice(0, 6);
     if (!names.length) { matches.push({ need: raw, tools: [], matched: false }); continue; }
     const tools = names.map((name) => {
       const category = categoryOf(name);

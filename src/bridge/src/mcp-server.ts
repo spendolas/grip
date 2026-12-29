@@ -11,7 +11,7 @@ import { IDENTITY, liveIdentity } from './identity.js';
 import { FLAVOUR } from './flavour.gen.js';
 import {
   TOOLS, toolInputSchema, resolveToolScope, mergeToolScope, toolInScope, toolAnnotations, toolCategorySummary, toolDetail,
-  MERGED_TOOLS, resolveMerged, FILE_ARG_TOOLS, ON_FILE_REFUSED,
+  MERGED_TOOLS, resolveMerged, FILE_ARG_TOOLS, ON_FILE_REFUSED, tokenToolHidden,
 } from './tools.js';
 import type { PluginBridge, BridgeEvent } from './ws-server.js';
 import { SnapshotStore, snapshotTool, type SnapshotArgs } from './snapshot.js';
@@ -22,6 +22,8 @@ import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
 import { uploadFiles, type UploadArgs } from './upload-files.js';
+import { hasToken, tokenSupported, NOT_SET_UP } from './figma-token.js';
+import { readComments, type CommentArgs } from './figma-comments.js';
 import { writeForAgent, tempExportPath, listWritten, cleanWritten } from './written-files.js';
 import { BRIDGE_VERSION } from './types.js';
 import {
@@ -300,7 +302,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
   // so nothing connected the request to this server. This states the mapping
   // plainly, and the distinction it draws is factual: Grip is a live link to
   // the open canvas, REST integrations read published file data.
-  const indexLine = categoryIndexLine(resolveToolScope(session.toolScopeSpec));
+  const indexLine = categoryIndexLine(resolveToolScope(session.toolScopeSpec), tokenTools());
   const server = new Server(
     { name: FLAVOUR.mcpName, version: BRIDGE_VERSION },
     {
@@ -332,8 +334,9 @@ export function createSession(bridge: PluginBridge): LiveSession {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const scope = resolveToolScope(session.toolScopeSpec);
+    const token = hasToken();
     return {
-      tools: TOOLS.filter((t) => toolInScope(t.name, scope)).map((t) => ({
+      tools: TOOLS.filter((t) => toolInScope(t.name, scope) && !tokenToolHidden(t.name, token)).map((t) => ({
         name: t.name,
         description: t.description,
         inputSchema: toolInputSchema(t.name),
@@ -469,7 +472,8 @@ export function createSession(bridge: PluginBridge): LiveSession {
 
   async function handleCall(name: string, args: Record<string, unknown>): Promise<any> {
     const def = TOOLS.find((t) => t.name === name);
-    if (!def) return errorResult(`Unknown tool: ${name}`);
+    if (!def || (tokenToolHidden(name, false) && !tokenSupported())) return errorResult(`Unknown tool: ${name}`);
+    if (tokenToolHidden(name, hasToken())) return errorResult(`figma_token_missing: ${NOT_SET_UP()}`);
 
     // Per-call file: on_file {file, tool, args}, or a `file` argument on the tools in FILE_ARG_TOOLS.
     if (name === 'on_file') {
@@ -736,8 +740,11 @@ export function createSession(bridge: PluginBridge): LiveSession {
     if (name === 'grip_load_tools') {
       const a = parsed.data as { categories?: string[]; unload?: string[] };
       if (!a.categories?.length && !a.unload?.length) return errorResult("Pass `categories` to load and/or `unload` to drop (category names from grip_capabilities, or 'all').");
+      const token = hasToken();
+      if (!token && a.categories?.includes('figma_api')) return errorResult(tokenSupported() ? `figma_token_missing: ${NOT_SET_UP()}` : 'unknown category: figma_api');
       const r = mergeToolScope(session.toolScopeSpec, a.categories ?? [], a.unload ?? []);
       if (!r.ok) return errorResult(r.error);
+      r.added = r.added.filter((n) => !tokenToolHidden(n, token));
       session.toolScopeSpec = r.spec;
       if (r.added.length || r.removed.length) {
         setTimeout(() => {
@@ -769,7 +776,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
       const wanted = (args && typeof args.tool === 'string') ? args.tool : null;
       const need = (args && typeof args.need === 'string') ? args.need.trim() : '';
       if (need) {
-        const r = matchNeed(need, scope);
+        const r = matchNeed(need, scope, tokenTools());
         let loadNote = 'Everything needed is already loaded.';
         if (r.load.length) {
           const m = mergeToolScope(session.toolScopeSpec, r.load);
@@ -791,7 +798,8 @@ export function createSession(bridge: PluginBridge): LiveSession {
         });
       }
       if (wanted) {
-        const d = toolDetail(wanted);
+        const d = tokenToolHidden(wanted, false) && !tokenSupported() ? null : toolDetail(wanted);
+        if (d && tokenToolHidden(wanted, hasToken())) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', tool: wanted, category: d.category, note: NOT_SET_UP() });
         if (!d) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', error: `no such tool: ${wanted}` });
         return okResult({ scope: session.toolScopeSpec ?? 'core (default)', ...d, inScope: toolInScope(wanted, scope) });
       }
@@ -799,7 +807,8 @@ export function createSession(bridge: PluginBridge): LiveSession {
         scope: session.toolScopeSpec ?? 'core (default)',
         howToChange:
           "Call grip_load_tools {categories:[...]} to load a category into this session. Or set the launch scope: env GRIP_TOOLS=core,<category> (stdio) / ?tools=core,<category> (HTTP). run_script reaches any tool regardless. Call grip_capabilities {tool:'<name>'} for a tool's full detail.",
-        categories: toolCategorySummary(scope),
+        categories: toolCategorySummary(scope).filter((c) => c.name !== 'figma_api' || hasToken()),
+        ...(!hasToken() && tokenSupported() ? { figmaToken: NOT_SET_UP() } : {}),
       });
     }
 
@@ -841,6 +850,12 @@ export function createSession(bridge: PluginBridge): LiveSession {
       const u = checkWebUrl((parsed.data as { url?: unknown }).url, name);
       if (!u.ok) return errorResult(u.error);
     }
+    // Comments through the user's own token, for a file that is open with the plugin (figma-comments.ts).
+    if (name === 'figma_comments') {
+      try { return okResult(await readComments(parsed.data as CommentArgs, await bridge.resolveFile(session))); }
+      catch (err) { return errorResult((err as Error).message); }
+    }
+
     if (name === 'upload_image_from_path') {
       try { return await uploadFiles(parsed.data as UploadArgs, (method, params) => bridge.request(method, params, session), () => bridge.resolveFile(session)); }
       catch (err) { return errorResult((err as Error).message); }
@@ -1118,6 +1133,8 @@ function okResult(data: unknown) {
     ],
   };
 }
+
+const tokenTools = () => ({ ready: hasToken(), notSetUp: tokenSupported() ? NOT_SET_UP() : null });
 
 function errorResult(message: string) {
   return {

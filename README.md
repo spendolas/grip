@@ -232,7 +232,7 @@ CHANGELOG.md      what changed in each release (also the release notes)
 ```
 
 - **[`CLAUDE.md`](./CLAUDE.md)** — architecture (canonical).
-- **[`TOOLS.md`](./TOOLS.md)** — the 161-tool surface (canonical).
+- **[`TOOLS.md`](./TOOLS.md)** — the 162-tool surface (canonical).
 
 ## What Figma does not allow
 
@@ -240,7 +240,7 @@ Grip works through a Figma plugin, so it can do what Figma lets a plugin do, and
 
 - **Your access counts.** Grip changes a file only if you can edit it yourself. Your seat, your plan and the file's sharing settings apply to Grip exactly as they apply to you, for example for the number of variable modes.
 - **The file has to be open** in Figma Desktop with the Grip plugin running. Grip cannot open a file for you.
-- **Not available to plugins at all:** comments, and publishing a library.
+- **Not available to plugins at all:** comments, and publishing a library. Reading comments is possible with [your own Figma token](#optional-your-own-figma-token).
 - **Figma does one thing at a time.** A very long step can make Figma pause, and Figma has no way to stop a step that has started. Grip splits long work where it can.
 
 What Grip reads has limits too. It marks layers that are hidden or fully transparent, but it does not work out that a layer is covered by another one or cut off by its frame. For that your agent looks at an exported picture.
@@ -250,6 +250,25 @@ What Grip reads has limits too. It marks layers that are hidden or fully transpa
 - **Exports** can go to any normal folder: your project, Dropbox or another cloud folder, another drive, `/tmp`. Hidden and system folders are refused, and an existing file is only replaced when your agent asks for that explicitly.
 - **Grip keeps a list of every file it writes for an agent.** Ask your agent which files Grip made, or to clean them up. Cleaning moves them to the Trash. Files changed since then, and files that were there before Grip, are left alone. Exports without a chosen place go to Grip's own temp folder and are deleted after 5 days.
 - **Uploads:** your agent can put up to 50 images and SVG files into Figma in one call. Grip first checks that each file really is an image, or an SVG without scripts or outside links. It reads only your home and temp folders, never hidden folders or `~/Library`.
+
+### Optional: your own Figma token
+
+Grip needs no Figma token. If you add one, Grip also talks to api.figma.com, and your agent can **read the comments** on the file you have open: the text, who wrote it, the replies and the layer it is pinned to. It cannot write or resolve them.
+
+```bash
+~/.grip/runtime/node ~/.grip/grip-bridge.mjs figma-token
+```
+
+The command says which permission to tick in Figma (Settings → Security → Personal access tokens) and asks for the token at a hidden prompt. `--status` shows whether one is stored, `--remove` deletes it. Never paste a token into a chat with your agent: Grip has no way to take it from there.
+
+Know this before you set it up:
+
+- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests a minute, and Dev and Full seats at least 25. It says the real limit can be lower. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
+- **A token lasts 90 days at most.** Then you make a new one and run the command again.
+- **It is stored in `~/.grip/figma-token.json`,** which only your account can read. An agent that can run commands on your computer could read it too, so give the token only the permission the command names.
+- **The account behind the token must be able to open the file.** A file saved only on your computer has no comments Figma could give.
+
+Grip sends the token to api.figma.com and nowhere else. It is never in an answer to your agent, in a log or in the plugin. Without a token these tools do not exist for your agent, and Grip never contacts Figma's servers itself.
 
 ## Pairing
 
