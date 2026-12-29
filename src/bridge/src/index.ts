@@ -16,6 +16,7 @@ import { IpcServer } from './ipc-server.js';
 import { HttpServer } from './http-server.js';
 import { runProxy, holdPending, failHeld } from './proxy.js';
 import { runFront } from './front.js';
+import { startTempSweep } from './written-files.js';
 import { isUpdateCli, runUpdateCli } from './update-cli.js';
 import { isPairCli, runPairCli } from './pair-cli.js';
 import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
@@ -274,6 +275,7 @@ async function runDaemon(bridge: PluginBridge) {
   if (foreignGuard) { setForeignGuard(foreignGuard); wireForeignToBridge(bridge, foreignGuard); foreignGuard.start(); }
   // <<< phase 2B
   startUpdateChecks();
+  startTempSweep();
   setRestartHook(() => { void restartDaemon(ipc, http, bridge); }, isManagedInstall());
   // The update click: announce, wait until nothing runs, install, restart. With the front holding direct agents'
   // calls (and shims holding theirs) a restart need not wait long after the last call; otherwise keep the 30 s.

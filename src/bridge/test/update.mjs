@@ -1550,7 +1550,7 @@ const OLD_PLUGIN = [{ pluginVersion: '0.5.0', fileName: 'Old file', wsReady: tru
   const tl = await noElicit.client.listTools();
   assert.ok(tl.tools.some((t) => t.name === 'grip_update'), 'grip_update advertised in the default (core) scope');
   const upd = tl.tools.find((t) => t.name === 'grip_update');
-  assert.deepStrictEqual(upd.inputSchema.properties.action.enum, ['check', 'install']);
+  assert.deepStrictEqual(upd.inputSchema.properties.action.enum, ['check', 'install', 'files', 'clean_files']);
   assert.strictEqual(upd.inputSchema.properties.version.type, 'string');
   assert.match(upd.inputSchema.properties.version.description, /REQUIRED/);
   assert.ok(!(upd.inputSchema.required ?? []).includes('version'), 'check needs no version');

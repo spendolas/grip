@@ -6,10 +6,9 @@ import {
   ElicitResultSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { randomUUID as uuid } from 'node:crypto';
-import { writeFile, stat, open, mkdir } from 'node:fs/promises';
+import { stat, open } from 'node:fs/promises';
 import { IDENTITY, liveIdentity } from './identity.js';
 import { FLAVOUR } from './flavour.gen.js';
-import { join } from 'node:path';
 import {
   TOOLS, toolInputSchema, resolveToolScope, mergeToolScope, toolInScope, toolAnnotations, toolCategorySummary, toolDetail,
   MERGED_TOOLS, resolveMerged, FILE_ARG_TOOLS, ON_FILE_REFUSED,
@@ -22,6 +21,7 @@ import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
+import { writeForAgent, tempExportPath, listWritten, cleanWritten } from './written-files.js';
 import { BRIDGE_VERSION } from './types.js';
 import {
   getUpdateState, updatesDisabled, checkForUpdate, installAndScheduleRestart, updateNoticeText,
@@ -556,7 +556,10 @@ export function createSession(bridge: PluginBridge): LiveSession {
       });
     }
     if (name === 'grip_update') {
-      const { action = 'check', version } = parsed.data as { action?: 'check' | 'install'; version?: string };
+      const { action = 'check', version, paths, all } = parsed.data as { action?: 'check' | 'install' | 'files' | 'clean_files'; version?: string; paths?: string[]; all?: boolean };
+      if (action === 'files' || action === 'clean_files') {
+        try { return okResult(await (action === 'files' ? listWritten() : cleanWritten({ paths, all }))); } catch (err) { return errorResult((err as Error).message); }
+      }
       const plugins = pluginInfos(bridge);
       if (action === 'check') {
         if (updatesDisabled()) {
@@ -886,12 +889,9 @@ export function createSession(bridge: PluginBridge): LiveSession {
           if (!w.ok) return errorResult(w.error);
           outPath = w.path;
         } else {
-          // Auto temp path: ~/tmpdir/grip-exports/<node>-<ts>.<ext>
-          const dir = liveIdentity().exportsDir;
-          try { await mkdir(dir, { recursive: true }); }
-          catch (err) { return errorResult(`export_node: could not create temp dir ${dir}: ${(err as Error).message}`); }
-          const nodeTag = String(d.nodeId ?? 'node').replace(/[^\w.-]/g, '_');
-          outPath = join(dir, `${nodeTag}-${Date.now()}.${EXPORT_EXT[fmt] ?? fmt.toLowerCase()}`);
+          // Grip's own temp folder; deleted after a few days (written-files.ts)
+          try { outPath = await tempExportPath(String(d.nodeId ?? 'node'), EXPORT_EXT[fmt] ?? fmt.toLowerCase()); }
+          catch (err) { return errorResult(`export_node: could not create the temp folder ${liveIdentity().exportsDir}: ${(err as Error).message}`); }
         }
         try {
           const result = (await bridge.request('export_node', exportArgs, session)) as {
@@ -899,9 +899,9 @@ export function createSession(bridge: PluginBridge): LiveSession {
           };
           const asText = result.format === 'SVG' || result.format === 'CSS' || result.format === 'JSON';
           const buf = asText ? Buffer.from(result.data, 'utf8') : Buffer.from(result.data, 'base64');
-          await writeFile(outPath, buf);
+          const { listed } = await writeForAgent(outPath, buf, { overwrite: d.overwrite === true, temp: !explicitPath });
           const dims = asText ? undefined : rasterDimensions(buf);
-          return okResult({ path: outPath, format: result.format, bytes: buf.length, ...dims });
+          return okResult({ path: outPath, format: result.format, bytes: buf.length, ...dims, ...(listed ? {} : { warning: 'Grip could not add this file to its list of written files, so a later cleanup will not find it.' }) });
         } catch (err) {
           return errorResult(`export_node to '${outPath}' failed: ${(err as Error).message}`);
         }
