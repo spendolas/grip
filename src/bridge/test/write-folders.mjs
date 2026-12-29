@@ -39,7 +39,7 @@ no(win, ['D:\\Work\\notes.txt:a.png']);
 console.log('ok   folder rules for macOS, Linux and Windows');
 
 // ---- on this system, with real folders and links
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'grip-folders-')));
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'grip-folders-')));
 try {
   const home = join(root, 'home'), temp = join(root, 'temp');
   for (const d of [join(home, 'Designs'), join(home, '.ssh'), join(home, 'Library', 'CloudStorage', 'Dropbox', 'Team'), join(home, 'Library', 'Keychains'), temp, join(root, 'drive', 'Work')]) mkdirSync(d, { recursive: true });

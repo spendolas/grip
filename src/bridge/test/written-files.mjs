@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'grip-files-')));
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'grip-files-')));
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 const user = join(root, 'user'), tmp = join(root, 'tmp'), out = join(user, 'Designs');
 for (const d of [user, tmp, out]) mkdirSync(d);
@@ -176,7 +176,7 @@ const reasons = (r) => Object.fromEntries((r.left ?? []).map((l) => [l.path, l.r
   const inline = await call('export_node', { nodeId: '1:2', format: 'SVG' });
   assert.equal(inline.data, '<svg/>', 'an inline answer writes nothing');
   const l = await call('grip_update', { action: 'files' });
-  const at = (p) => l.files.find((f) => f.path === realpathSync(p));
+  const at = (p) => l.files.find((f) => f.path === realpathSync.native(p));
   assert.ok(at(named) && !at(named).temporary); assert.ok(at(viaOnFile)); assert.equal(at(temp).temporary, true);
   assert.match((await call('grip_update', { action: 'clean_files' })).error, /all:true/);
   assert.match((await call('grip_update', { action: 'clean_files', paths: ['/not/grips.png'] })).left[0].reason, /not in the list/);
