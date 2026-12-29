@@ -268,7 +268,7 @@ The command says which permissions to tick in Figma (Settings → Security → P
 
 Know this before you set it up:
 
-- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests and 10 library requests a minute, and Dev and Full seats at least 25 and 50. Grip needs about four library requests for each library, then none for an hour. It says the real limit can be lower. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
+- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests and 10 library requests a minute, and Dev and Full seats at least 25 and 50. For a file on Figma's Starter plan it is 5 and 10 whatever your seat. Grip needs about four library requests for each library, then none for an hour. It says the real limit can be lower. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
 - **A token lasts 90 days at most.** Then you make a new one and run the command again.
 - **It is stored in `~/.grip/figma-token.json`,** which only your account can read. An agent that can run commands on your computer could read it too, so give the token only the permissions the command names.
 - **The account behind the token must be able to open the file, and the library.** With several Figma accounts or teams, make the token in the right one. A file saved only on your computer has no comments Figma could give.

@@ -154,7 +154,8 @@ const fails = async (fn, code) => { try { await fn(); } catch (e) { said += e.me
   const high = await once(answer(429, '', { 'retry-after': '30', 'x-figma-rate-limit-type': 'high' }), 'figma_limit');
   assert.match(high, /30 seconds/); assert.ok(!/View or Collab/.test(high));
   const none = await once(answer(429, ''), 'figma_limit'); assert.match(none, /did not say how long/);
-  for (const m of [low, high, none]) assert.ok(!/annotat/i.test(m), 'annotations are never offered');
+  const starter = await once(answer(429, '', { 'x-figma-rate-limit-type': 'high', 'x-figma-plan-tier': 'starter' }), 'figma_limit'); assert.match(starter, /on a Starter plan/); assert.ok(!/Starter/.test(high));
+  for (const m of [low, high, none, starter]) assert.ok(!/annotat/i.test(m), 'annotations are never offered');
   reply = () => { throw Object.assign(new TypeError(`fetch failed ${SECRET}`), { cause: { code: 'ENOTFOUND', headers: { 'X-Figma-Token': SECRET } } }); };
   assert.match((await fails(ask, 'figma_unreachable')).message, /ENOTFOUND/);
   assert.match((await cli(['--status'])).text, /failed \(figma_unreachable\)/);

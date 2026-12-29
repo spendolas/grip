@@ -20,7 +20,7 @@ const MAX_BYTES = 40 * 1024 * 1024;
 
 // Figma's published limits for the two groups of requests Grip uses (developers.figma.com/docs/rest-api/rate-limits,
 // read on 2026-12-29). "Depending on traffic and demand, the actual limit may be lower."
-export const LIMITS_TEXT = 'Figma limits requests by seat: View and Collab seats get up to 5 comment requests and 10 library requests a minute, Dev and Full seats at least 25 and 50. Figma says the real limit can be lower, and it can change them.';
+export const LIMITS_TEXT = 'Figma limits requests by seat: View and Collab seats get up to 5 comment requests and 10 library requests a minute, Dev and Full seats at least 25 and 50. For a file on the Starter plan it is 5 and 10 for every seat. Figma says the real limit can be lower, and it can change them.';
 
 export const tokenPath = (): string => join(liveIdentity().home, 'figma-token.json');
 const statePath = (): string => join(liveIdentity().home, 'figma-api.json');
@@ -112,10 +112,10 @@ const ALLOWED: ReadonlyArray<{ name: string; path: RegExp }> = [
 ];
 
 // What the agent passes on when Figma says "too many". `low` is Figma's own word for View and Collab seats.
-export function limitMessage(low: boolean | undefined, retryAfterS: number | undefined, kind = 'comments'): string {
+export function limitMessage(low: boolean | undefined, retryAfterS: number | undefined, kind = 'comments', plan?: string): string {
   const library = kind.startsWith('library');
   const wait = retryAfterS === undefined ? 'Figma did not say how long to wait' : `Figma asks to wait ${waitText(retryAfterS)}`;
-  const base = `Figma's own request limit is reached, not one of Grip's. ${wait}; Grip does not retry by itself.`;
+  const base = `Figma's own request limit is reached, not one of Grip's. ${wait}; Grip does not retry by itself.${plan === 'starter' ? ' The file is on a Starter plan, which gets few requests whatever seat the user has elsewhere.' : ''}`;
   if (low) {
     return `${base} Figma counts this token as a View or Collab seat, which gets only a few requests. Tell the user plainly that a token is not the best route for them on that seat. What still works: ${library ? 'components and styles the file already uses, which Grip finds without a token (get_library_usage)' : 'they read the comments in Figma and paste what matters'}, or someone with a Dev or Full seat does this part. Do not propose ways around the seat.`;
   }
@@ -141,7 +141,7 @@ export function errorFor(status: number, headers: { get(n: string): string | nul
     const r = Number(headers.get('retry-after') ?? NaN);
     const retryAfterS = Number.isFinite(r) && r >= 0 ? Math.ceil(r) : undefined;
     const type = headers.get('x-figma-rate-limit-type');
-    return new FigmaApiError('figma_limit', limitMessage(type === 'low' ? true : type === 'high' ? false : undefined, retryAfterS, kind), { retryAfterS });
+    return new FigmaApiError('figma_limit', limitMessage(type === 'low' ? true : type === 'high' ? false : undefined, retryAfterS, kind, headers.get('x-figma-plan-tier') ?? undefined), { retryAfterS });
   }
   if (status === 401 || (status === 403 && /token/i.test(said) && /invalid|expired|revoked/i.test(said) && !/scope/i.test(said))) {
     return new FigmaApiError('figma_token_refused', `Figma did not accept the token: it has expired (90 days at most), was revoked, or was not copied in full. The user makes a new one in Figma and runs ${tokenCommand()} again.`);

@@ -84,6 +84,16 @@ const reset = () => { asked.length = 0; L.forgetLibraries(); };
   assert.strictEqual(r.results.length, 3); assert.deepStrictEqual(r.refused.map((x) => x.library), [`https://www.figma.com/design/${LIB2}`]); assert.match(r.refused[0].why, /another Figma account or team/);
 }
 
+// ---- 3b. a big library: many megabytes in, trimmed matches out
+{
+  const list = Array.from({ length: 8000 }, (_, i) => comp(LIB, `7:${i}`, `Icon/name ${i}`, { description: 'words '.repeat(200), thumbnail_url: 'https://s3.example/' + 'x'.repeat(200) }));
+  reset(); answers = { ...publish(LIB, { ...libA, components: list, styles: Array.from({ length: 106 }, (_, i) => ({ ...libA.styles[0], key: k('st' + i), name: `Colour/${i}` })) }), ...lookup('components', k('one'), LIB) };
+  const raw = JSON.stringify(answers[`/v1/files/${LIB}/components`].body).length; assert.ok(raw > 10_000_000, `${raw}`);
+  const r = await L.searchLibrary({ query: 'icon', limit: 100 }, deps(page({ remoteComponents: [{ key: k('one'), name: 'x' }] })));
+  assert.strictEqual(r.found, 8000); assert.strictEqual(r.shown, 100); assert.strictEqual(r.libraries[0].styles, 106);
+  const out = JSON.stringify(r); assert.ok(out.length < 80_000, `${out.length}`); assert.ok(!out.includes('s3.example') && !out.includes('thumbnail'));
+}
+
 // ---- 4. requests are spared: tracing stops when it brings nothing new, and is never repeated
 {
   reset(); answers = {};
