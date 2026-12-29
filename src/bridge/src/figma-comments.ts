@@ -1,6 +1,8 @@
-// figma_comments: reads the comments of a file that is open with the plugin, through the user's own token.
-// Reading only. Comment text is written by anyone who can comment, so the answer says it is untrusted.
-import { askFigma, FigmaApiError } from './figma-token.js';
+// figma_comments and reply_to_comment, for a file that is open with the plugin, through the user's own token.
+// A reply is public and in the user's name, so it goes out only after they saw exactly that text and said yes; an agent's
+// app that cannot ask means no. Comment text is written by anyone who can comment, so the answer says it is untrusted.
+import { askFigma, FigmaApiError, postReply, REPLIES_OFF, repliesAllowed } from './figma-token.js';
+import { cleanNote } from './usage.js';
 
 export interface CommentArgs { nodeId?: string; includeResolved?: boolean; limit?: number }
 
@@ -63,4 +65,37 @@ export function checkedFileKey(fileKey: string | null): string {
 export async function readComments(args: CommentArgs, file: { fileKey: string | null; fileName: string }, fetchImpl?: typeof fetch): Promise<Record<string, unknown>> {
   const key = checkedFileKey(file.fileKey);
   return { file: file.fileName, ...shapeComments(await askFigma(`/v1/files/${key}/comments`, { fetchImpl }), key, args) };
+}
+
+export const REPLY_MAX = 2000;
+export type Confirm = (question: string) => Promise<'accept' | 'decline' | 'unsupported'>;
+
+// One line, short, and without quote marks: names and comments are other people's text and must not be able to look
+// like a part of the question.
+const quoteLine = (v: unknown, max: number): string => {
+  const s = cleanNote(typeof v === 'string' ? v : '').replace(/["\u201c-\u201f\u00ab\u00bb]/g, "'").replace(/\s+/g, ' ');
+  return s.length > max ? s.slice(0, max).trimEnd() + '...' : s;
+};
+
+export function replyQuestion(text: string, fileName: string, thread: { by: unknown; text: unknown; resolved: boolean }): string {
+  return `Post this reply in Figma, in your name? Everyone who can see the file's comments can read it.\n\n"${text}"\n\n`
+    + `(${text.length} characters, exactly as above. File: "${quoteLine(fileName, 80)}". It answers ${quoteLine(thread.by, 60) || 'someone'}, who wrote: "${quoteLine(thread.text, 140)}"${thread.resolved ? '. That thread is resolved' : ''}.)`;
+}
+
+export async function replyToComment(args: { threadId: string; text: string }, file: { fileKey: string | null; fileName: string }, canAsk: boolean, confirm: Confirm, fetchImpl?: typeof fetch): Promise<Record<string, unknown>> {
+  const cannot = () => new FigmaApiError('figma_cannot_confirm', 'This app cannot show the user the reply and ask them, so Grip does not post it. Give them the text to post in Figma themselves.');
+  if (!repliesAllowed()) throw new FigmaApiError('figma_replies_off', REPLIES_OFF());
+  if (!canAsk) throw cannot();   // before anything is asked of Figma
+  const key = checkedFileKey(file.fileKey);
+  const text = cleanNote(args.text);
+  if (!text) throw new Error('reply_to_comment: `text` is empty.');
+  if (text.length > REPLY_MAX) throw new Error(`reply_to_comment: at most ${REPLY_MAX} characters, so that the user can read all of it before it is posted; this has ${text.length}.`);
+  const list = (await askFigma(`/v1/files/${key}/comments`, { fetchImpl }))?.comments;
+  const c = Array.isArray(list) ? list.find((x) => x && String(x.id) === args.threadId) : undefined;
+  if (!c || c.parent_id) throw new Error('reply_to_comment: this file has no comment thread with that id. Take `id` of a thread from figma_comments; a reply cannot be answered, only its thread.');
+  const a = await confirm(replyQuestion(text, file.fileName, { by: c.user?.handle, text: c.message, resolved: !!c.resolved_at }));
+  if (a === 'unsupported') throw cannot();
+  if (a !== 'accept') return { status: 'not_posted', note: 'The user did not agree, or did not answer within 5 minutes. Nothing was posted. Do not ask again with the same text.' };
+  const r = await postReply(key, args.threadId, text, fetchImpl);
+  return { status: 'posted', threadId: args.threadId, ...(r?.id ? { replyId: str(String(r.id), 60) } : {}), text };
 }

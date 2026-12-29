@@ -36,7 +36,7 @@ const EXPECTED = {
     flatten_nodes boolean_operation outline_stroke set_vector_network transform_group
     animation_style manual_keyframe_track set_timeline_duration table_op timer set_slide_transition slides_canvas
     dev_resource set_annotation annotation_category measurement set_reactions set_file_thumbnail
-    client_storage set_plugin_data set_shared_plugin_data trigger_undo set_buzz_asset_type grip_usage`),
+    client_storage set_plugin_data set_shared_plugin_data trigger_undo set_buzz_asset_type grip_usage reply_to_comment`),
 };
 const HINTS = { read: { readOnlyHint: true, destructiveHint: false }, add: { readOnlyHint: false, destructiveHint: false }, destroy: { readOnlyHint: false, destructiveHint: true } };
 

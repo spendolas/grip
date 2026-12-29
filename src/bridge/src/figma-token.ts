@@ -5,6 +5,8 @@
 //   - The token lives in its own 0600 file under GRIP_HOME and is read for each request; it is never cached,
 //     logged, put in an error or a tool result, or sent to the plugin.
 //   - It goes to https://api.figma.com only. Redirects are refused, never followed.
+//   - Reading only, with one exception: postReply answers one comment thread. It works only after the user's own
+//     separate step (figma-token --allow-replies) and is called only after a yes to the exact text (figma-comments.ts).
 //   - Only the addresses in ALLOWED can be asked for. There is no "call any Figma address" tool.
 //   - Grip never retries by itself: at a limit it passes on how long Figma says to wait.
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,7 +36,7 @@ export function tokenCommand(): string {
 // Locked builds have no token support at all.
 export const tokenSupported = (locked: boolean = FLAVOUR.lockOverrides): boolean => !locked;
 
-interface TokenFile { token: string; addedAt: string }
+interface TokenFile { token: string; addedAt: string; replies?: boolean }
 export interface LastResult { at: string; ok: boolean; code?: string }
 export interface AddedLibrary { key: string; name?: string; addedAt: string }
 export interface ApiState { last?: LastResult; libraries?: AddedLibrary[] }
@@ -62,17 +64,25 @@ function readToken(): TokenFile | null {
     if (!st.isFile()) return null;
     if (process.platform !== 'win32' && (st.mode & 0o077)) chmodSync(path, 0o600);
     const v = JSON.parse(readFileSync(path, 'utf8')) as TokenFile;
-    return typeof v?.token === 'string' && looksLikeToken(v.token) ? { token: v.token, addedAt: String(v.addedAt ?? '') } : null;
+    return typeof v?.token === 'string' && looksLikeToken(v.token) ? { token: v.token, addedAt: String(v.addedAt ?? ''), replies: v.replies === true } : null;
   } catch { return null; }
 }
 
 export const hasToken = (): boolean => readToken() !== null;
+export const repliesAllowed = (): boolean => readToken()?.replies === true;
 export const tokenAddedAt = (): string | null => readToken()?.addedAt ?? null;
 
-export function saveToken(token: string): void {
+// `replies` belongs to this one token: adding another the ordinary way switches replies off again.
+export function saveToken(token: string, replies = false): void {
   if (!tokenSupported()) throw new Error('This build of Grip has no Figma token support.');
   if (!looksLikeToken(token)) throw new Error('That does not look like a Figma token.');   // never repeats what was typed
-  writePrivate(tokenPath(), { token, addedAt: new Date().toISOString() } satisfies TokenFile);
+  writePrivate(tokenPath(), { token, addedAt: new Date().toISOString(), ...(replies ? { replies } : {}) } satisfies TokenFile);
+}
+export function stopReplies(): boolean {
+  const t = readToken();
+  if (!t?.replies) return false;
+  writePrivate(tokenPath(), { token: t.token, addedAt: t.addedAt } satisfies TokenFile);
+  return true;
 }
 
 // Removes the token and everything Grip noted alongside it.
@@ -95,13 +105,15 @@ export function updateState(change: (s: ApiState) => void): void {
 
 export type FigmaErrorCode =
   | 'figma_token_missing' | 'figma_token_refused' | 'figma_permission_missing' | 'figma_no_access' | 'figma_not_found'
-  | 'figma_limit' | 'figma_unreachable' | 'figma_unexpected';
+  | 'figma_limit' | 'figma_unreachable' | 'figma_unexpected' | 'figma_replies_off' | 'figma_cannot_confirm' | 'figma_maybe_posted';
 
 export class FigmaApiError extends Error {
-  constructor(public code: FigmaErrorCode, message: string, public info: { retryAfterS?: number; scopes?: string[] } = {}) { super(`${code}: ${message}`); }
+  constructor(public code: FigmaErrorCode, message: string, public info: { retryAfterS?: number; scopes?: string[]; status?: number } = {}) { super(`${code}: ${message}`); }
 }
 
 export const NOT_SET_UP = (): string => `Not set up. Grip can read Figma comments and search library components and styles with the user's own Figma access token, and works fully without one. The user runs this themselves in a terminal: ${tokenCommand()} (never ask for the token in chat).${process.platform === 'darwin' ? ' If they want one and do not use a terminal, you may run the same command with --dialog: it opens a password box on their Mac.' : ''}`;
+
+export const REPLIES_OFF = (): string => `Replying is switched off. It is a separate step that only the user can take, with a token that may write comments: ${tokenCommand()} --allow-replies in a terminal. Do not run it for them. Without it, give them the text to post themselves.`;
 
 const KEY = '[A-Za-z0-9_-]{1,128}';
 const ALLOWED: ReadonlyArray<{ name: string; path: RegExp }> = [
@@ -117,7 +129,7 @@ export function limitMessage(low: boolean | undefined, retryAfterS: number | und
   const wait = retryAfterS === undefined ? 'Figma did not say how long to wait' : `Figma asks to wait ${waitText(retryAfterS)}`;
   const base = `Figma's own request limit is reached, not one of Grip's. ${wait}; Grip does not retry by itself.${plan === 'starter' ? ' The file is on a Starter plan, which gets few requests whatever seat the user has elsewhere.' : ''}`;
   if (low) {
-    return `${base} Figma counts this token as a View or Collab seat, which gets only a few requests. Tell the user plainly that a token is not the best route for them on that seat. What still works: ${library ? 'components and styles the file already uses, which Grip finds without a token (get_library_usage)' : 'they read the comments in Figma and paste what matters'}, or someone with a Dev or Full seat does this part. Do not propose ways around the seat.`;
+    return `${base} Figma counts this token as a View or Collab seat, which gets only a few requests. Tell the user plainly that a token is not the best route for them on that seat. What still works: ${library ? 'components and styles the file already uses, which Grip finds without a token (get_library_usage)' : kind === 'reply' ? 'they post the reply in Figma themselves' : 'they read the comments in Figma and paste what matters'}, or someone with a Dev or Full seat does this part. Do not propose ways around the seat.`;
   }
   return `${base} Tell the user, and go on with work that does not need it.${library ? ' Without a token: open the library file in Figma with Grip running in it, find the component there, and import it into the design file by its key.' : ''}`;
 }
@@ -156,7 +168,7 @@ export function errorFor(status: number, headers: { get(n: string): string | nul
   if (status === 404) {
     return new FigmaApiError('figma_not_found', 'Figma finds nothing there for this token. Either it does not exist or is not published, or the account that made the token cannot open it (the token may belong to another Figma account or team).');
   }
-  return new FigmaApiError('figma_unexpected', `Figma answered with status ${status}${said ? ` ("${said}")` : ''}.`);
+  return new FigmaApiError('figma_unexpected', `Figma answered with status ${status}${said ? ` ("${said}")` : ''}.`, { status });
 }
 
 async function readCapped(res: Response): Promise<string> {
@@ -174,10 +186,30 @@ async function readCapped(res: Response): Promise<string> {
 // `token` tries a token that is not stored yet, so a bad paste never replaces a working one.
 export interface AskOptions { query?: Record<string, string>; token?: string; fetchImpl?: typeof fetch }
 
-// The one way to Figma. `path` is built by Grip's own code from checked keys, and checked again here.
+// Reading from Figma. `path` is built by Grip's own code from checked keys, and checked again here.
 export async function askFigma(path: string, opts: AskOptions = {}): Promise<any> {
   const kind = ALLOWED.find((r) => r.path.test(path))?.name;
   if (!kind) throw new FigmaApiError('figma_unexpected', 'Grip does not ask Figma for that.');
+  return send(kind, path, opts);
+}
+
+// The one thing Grip can write through the API. Never repeated: if it is not certain that nothing was posted, it says so.
+export async function postReply(fileKey: string, threadId: string, message: string, fetchImpl?: typeof fetch): Promise<any> {
+  const path = `/v1/files/${fileKey}/comments`;
+  if (!/^[A-Za-z0-9]{10,128}$/.test(fileKey) || !/^[A-Za-z0-9_:-]{1,60}$/.test(threadId)) throw new FigmaApiError('figma_unexpected', 'Grip does not ask Figma for that.');
+  if (!repliesAllowed()) throw new FigmaApiError('figma_replies_off', REPLIES_OFF());
+  try {
+    return await send('reply', path, { fetchImpl }, { message, comment_id: threadId });
+  } catch (err) {
+    const e = err as FigmaApiError;
+    const refused = ['figma_token_missing', 'figma_token_refused', 'figma_permission_missing', 'figma_no_access', 'figma_not_found', 'figma_limit'].includes(e.code) || (e.info?.status ?? 0) >= 400 && e.info.status! < 500;
+    if (refused) throw e;
+    throw new FigmaApiError('figma_maybe_posted', `It is not certain whether the reply was posted (${e.message.replace(/^\w+: /, '')}) Read the thread with figma_comments before anything else. Do not send it again unless it is missing there.`);
+  }
+}
+
+// The one way out. Only askFigma and postReply call it.
+async function send(kind: string, path: string, opts: AskOptions, body?: object): Promise<any> {
   const token = opts.token ?? readToken()?.token;
   if (!token) throw new FigmaApiError('figma_token_missing', NOT_SET_UP());
   const query = opts.query ? `?${new URLSearchParams(opts.query)}` : '';
@@ -187,8 +219,9 @@ export async function askFigma(path: string, opts: AskOptions = {}): Promise<any
     let res: Response;
     try {
       res = await (opts.fetchImpl ?? fetch)(`${API}${path}${query}`, {
-        method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { 'X-Figma-Token': token, Accept: 'application/json', 'User-Agent': `grip-bridge/${BRIDGE_VERSION}` },
+        method: body ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { 'X-Figma-Token': token, Accept: 'application/json', 'User-Agent': `grip-bridge/${BRIDGE_VERSION}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch (err) {
       // Only the system's short code: a full message could one day carry the request.
@@ -203,12 +236,12 @@ export async function askFigma(path: string, opts: AskOptions = {}): Promise<any
       if (err instanceof FigmaApiError) throw err;
       throw new FigmaApiError('figma_unreachable', 'The connection to api.figma.com broke off.');
     }
-    let body: any = null;
-    try { body = JSON.parse(text); } catch { /* handled below */ }
-    if (status !== 200) throw errorFor(status, res.headers, figmaSays(body, token), kind);
-    if (!body || typeof body !== 'object') throw new FigmaApiError('figma_unexpected', 'Figma sent an answer Grip cannot read.');
+    let got: any = null;
+    try { got = JSON.parse(text); } catch { /* handled below */ }
+    if (status !== 200) throw errorFor(status, res.headers, figmaSays(got, token), kind);
+    if (!got || typeof got !== 'object') throw new FigmaApiError('figma_unexpected', 'Figma sent an answer Grip cannot read.');
     updateState((s) => { s.last = { at: new Date().toISOString(), ok: true }; });
-    return body;
+    return got;
   } catch (err) {
     updateState((s) => { s.last = { at: new Date().toISOString(), ok: false, code: (err as FigmaApiError).code }; });
     throw err;

@@ -1,4 +1,4 @@
-// `node ~/.grip/grip-bridge.mjs figma-token [--dialog|--status|--remove|--add-library <link>|--remove-library <link>]`
+// `node ~/.grip/grip-bridge.mjs figma-token [--dialog|--status|--remove|--allow-replies|--no-replies|--add-library <link>|--remove-library <link>]`
 //
 // The only way a Figma token gets into Grip: typed or pasted by the user, at a hidden prompt in a terminal or in the
 // password box of macOS (--dialog, which an agent may open for someone who does not use a terminal). It is
@@ -6,7 +6,7 @@
 // an agent's log). Works through files under GRIP_HOME only and never starts a daemon.
 import { execFile } from 'node:child_process';
 import {
-  FigmaApiError, LIMITS_TEXT, askFigma, hasToken, looksLikeToken, readState, removeToken, saveToken, tokenAddedAt, tokenCommand, tokenSupported, updateState,
+  FigmaApiError, LIMITS_TEXT, askFigma, hasToken, looksLikeToken, readState, removeToken, repliesAllowed, saveToken, stopReplies, tokenAddedAt, tokenCommand, tokenSupported, updateState,
 } from './figma-token.js';
 import { probeLibrary } from './figma-library.js';
 
@@ -19,6 +19,8 @@ export const SCOPES: ReadonlyArray<{ scope: string; what: string }> = [
   { scope: 'library_assets:read', what: 'find the library a component comes from' },
   { scope: 'library_content:read', what: 'search library components and styles' },
 ];
+
+export const REPLY_SCOPE = { scope: 'file_comments:write', what: 'reply to comments' };
 
 export interface TokenIo {
   out(line: string): void;
@@ -36,11 +38,11 @@ export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo(
   const rest = argv.slice(3);
   if (!tokenSupported()) { io.out('This build of Grip has no Figma token support.'); return 1; }
   if (rest.length === 2 && (rest[0] === '--add-library' || rest[0] === '--remove-library')) return library(rest[0] === '--add-library', rest[1]!, io);
-  const unknown = rest.filter((a) => !['--status', '--remove', '--dialog'].includes(a));
-  if (unknown.length) {
+  const unknown = rest.filter((a) => !['--status', '--remove', '--dialog', '--allow-replies', '--no-replies'].includes(a));
+  if (unknown.length || rest.length > 1) {
     // Never repeats the argument: it may be the token.
     io.out('Nothing was saved. Do not put a token on the command line: it stays in your shell history. If you just did, revoke it in Figma and make a new one.');
-    io.out(`Run ${tokenCommand()} without anything after it and paste the token when asked. Also: ${process.platform === 'darwin' ? '--dialog, ' : ''}--status, --remove, --add-library <link>, --remove-library <link>.`);
+    io.out(`Run ${tokenCommand()} without anything after it and paste the token when asked. Also: ${process.platform === 'darwin' ? '--dialog, ' : ''}--status, --remove, --allow-replies, --no-replies, --add-library <link>, --remove-library <link>.`);
     return 2;
   }
   if (rest.includes('--status')) return status(io);
@@ -50,17 +52,23 @@ export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo(
     if (had) io.out('The token itself still works until you revoke it: Figma, Settings, Security, Personal access tokens.');
     return 0;
   }
+  if (rest.includes('--no-replies')) { io.out(stopReplies() ? 'Off. Agents can no longer reply to comments. The token itself still can until you revoke it in Figma; a new one without that permission is safer.' : 'Replies were off already.'); return 0; }
   if (rest.includes('--dialog')) return dialog(io);
+  const replies = rest.includes('--allow-replies');
   if (!io.isTerminal) {
     io.out('Run this yourself in a terminal window: the token is typed at a hidden prompt, so that it never passes through a chat or a log.');
-    if (io.askBox) io.out('Or add --dialog: that opens a password box on this Mac.');
+    if (io.askBox && !replies) io.out('Or add --dialog: that opens a password box on this Mac.');
     return 2;
   }
-  io.out('This gives Grip your own Figma access token. Optional: everything else in Grip works without it.');
+  if (replies) {
+    io.out('This lets your agent reply to Figma comments in your name. Before each reply you see its exact text and say yes or no.');
+    io.out('If your agent\'s app cannot ask you, Grip refuses to post. If you have set that app to answer such questions by itself, Grip cannot notice it.');
+    io.out('It needs a new token that may also write comments. Such a token can post and delete your comments wherever your account can comment, so make one only if you want replies.');
+  } else io.out('This gives Grip your own Figma access token. Optional: everything else in Grip works without it.');
   io.out('');
   io.out('1. In Figma: Settings > Security > Personal access tokens > Generate new token.');
-  io.out('2. Tick only these permissions, all read-only:');
-  for (const s of SCOPES) io.out(`     ${s.scope}   (${s.what})`);
+  io.out(replies ? '2. Tick only these permissions. The last one can write:' : '2. Tick only these permissions, all read-only:');
+  for (const s of replies ? [...SCOPES, REPLY_SCOPE] : SCOPES) io.out(`     ${s.scope}   (${s.what})`);
   io.out('3. Copy the token and paste it below. Nothing shows while you paste.');
   io.out('');
   io.out('Before you do:');
@@ -72,7 +80,7 @@ export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo(
   const typed = await io.askHidden('Figma token (hidden, Enter to cancel): ');
   const token = (typed ?? '').trim();
   if (!token) { io.out('Cancelled. Nothing was saved.'); return 1; }
-  return addToken(token, io.out, io.fetchImpl);
+  return addToken(token, io.out, io.fetchImpl, replies);
 }
 
 // What the user must know before giving a token, in the box itself: there is no terminal to read it in.
@@ -116,15 +124,17 @@ export function askMacBox(message: string, waitS = BOX_WAIT_S, run: typeof execF
 }
 
 // Shared by every way in: check the shape, ask Figma once, save, say what works.
-export async function addToken(token: string, out: (line: string) => void, fetchImpl?: typeof fetch): Promise<number> {
+export async function addToken(token: string, out: (line: string) => void, fetchImpl?: typeof fetch, replies = false): Promise<number> {
   if (!looksLikeToken(token)) { out('That does not look like a Figma token (one long word of letters, digits, - and _). Nothing was saved.'); return 1; }
-  const r = await tryToken(token, fetchImpl);
+  const had = repliesAllowed();
+  const r = await tryToken(token, fetchImpl, replies);
   if (r.refused) {
     out(`Figma did not accept this token, so it was not saved${hasToken() ? ' and the one stored before stays' : ''}. Copy it again in full, or make a new one.`);
     return 1;
   }
-  saveToken(token);
-  out('Saved.');
+  if (r.cannotWrite) { out(`This token may not write comments (${REPLY_SCOPE.scope} is missing), so it was not saved and nothing changed. Make one with all the permissions above.`); return 1; }
+  saveToken(token, replies);
+  out(replies ? 'Saved. Your agent can now propose replies; each one needs your yes. Stop it with --no-replies.' : had ? 'Saved. Replying to comments is off again; --allow-replies turns it on.' : 'Saved.');
   for (const line of r.lines) out(line);
   out('Agents find the new tools with grip_capabilities, in the group "figma_api".');
   return 0;
@@ -132,7 +142,8 @@ export async function addToken(token: string, out: (line: string) => void, fetch
 
 // One small request that uses up none of the comment or library limits. A token without the "current user" permission is
 // refused there with the list of permissions it does have, which is exactly what is worth telling.
-async function tryToken(token: string, fetchImpl?: typeof fetch): Promise<{ refused: boolean; lines: string[] }> {
+async function tryToken(token: string, fetchImpl?: typeof fetch, replies = false): Promise<{ refused: boolean; cannotWrite?: boolean; lines: string[] }> {
+  const wanted = replies ? [...SCOPES, REPLY_SCOPE] : SCOPES;
   try {
     await askFigma('/v1/me', { token, fetchImpl });
     return { refused: false, lines: ['Figma accepts it. Figma did not say which permissions it has; Grip will tell you if one is missing.'] };
@@ -144,9 +155,9 @@ async function tryToken(token: string, fetchImpl?: typeof fetch): Promise<{ refu
       if (!SCOPES.some((s) => have.has(s.scope))) {
         return { refused: false, lines: ['Figma accepts it. Grip could not see which permissions it has and will tell you if one is missing.'] };
       }
-      const extra = [...have].filter((s) => s !== 'current_user:read' && !SCOPES.some((x) => x.scope === s));
-      return { refused: false, lines: [
-        ...SCOPES.map((s) => `${have.has(s.scope) ? 'Works' : 'Missing'}: ${s.what} (${s.scope})`),
+      const extra = [...have].filter((s) => s !== 'current_user:read' && !wanted.some((x) => x.scope === s));
+      return { refused: false, cannotWrite: replies && !have.has(REPLY_SCOPE.scope), lines: [
+        ...wanted.map((s) => `${have.has(s.scope) ? 'Works' : 'Missing'}: ${s.what} (${s.scope})`),
         ...(extra.length ? [`This token can do more than Grip needs (${extra.join(', ')}). A new one with only the permissions above is safer.`] : []),
       ] };
     }
@@ -160,6 +171,7 @@ function status(io: TokenIo): number {
   const days = Math.floor((Date.now() - Date.parse(added)) / DAY);
   io.out(`Figma token: stored${Number.isFinite(days) ? `, added ${added.slice(0, 10)} (${days} day${days === 1 ? '' : 's'} ago)` : ''}. The token itself is never shown.`);
   if (days >= 80) io.out('Figma tokens last 90 days at most, so this one ends soon or has ended.');
+  io.out(repliesAllowed() ? 'Replying to comments: on, each one after your yes. Turn it off with --no-replies.' : 'Replying to comments: off.');
   const last = readState().last;
   const libs = readState().libraries ?? [];
   if (libs.length) io.out('Libraries added by link:');

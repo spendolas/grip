@@ -43,7 +43,7 @@ export const KNOWN_CODES: ReadonlySet<string> = new Set([
   'too_many_variants', 'snapshot_unsupported', 'snapshot_too_large', 'snapshot_disabled', 'copy_too_large', 'copy_target_read_only', 'copy_same_file',
   'copy_no_source', 'copy_missing_file', 'copy_bad_source', 'measurements_unavailable', 'version_required', 'version_changed', 'plugins_unverifiable',
   'incompatible_plugin', 'figma_token_missing', 'figma_token_refused', 'figma_permission_missing', 'figma_no_access', 'figma_not_found', 'figma_limit',
-  'figma_unreachable', 'figma_unexpected',
+  'figma_unreachable', 'figma_unexpected', 'figma_replies_off', 'figma_cannot_confirm', 'figma_maybe_posted',
 ]);
 
 // Upper ends in milliseconds; the last group is everything slower.

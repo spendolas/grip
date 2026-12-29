@@ -205,7 +205,7 @@ const LIST = { comments: [
   };
   asked.length = 0; reply = () => answer(200, LIST);
   const on = await agent('all');
-  assert.strictEqual((await on.names()).length, TOOLS.length - 1, 'all but grip_usage, which has no address'); assert.ok((await on.names()).includes('figma_comments'));
+  assert.strictEqual((await on.names()).length, TOOLS.length - 2, 'all but grip_usage, which has no address, and reply_to_comment, which the user has not allowed'); assert.ok((await on.names()).includes('figma_comments'));
   assert.ok(!(await (await agent(null)).names()).includes('figma_comments'), 'only when the group is loaded');
   const got = await on.call('figma_comments', {}); assert.ok(!got.isError, got.text); assert.strictEqual(got.json.threads.length, 3); assert.strictEqual(got.json.file, 'File');
   assert.ok(!(await on.call('figma_comments', { file: KEY })).isError);

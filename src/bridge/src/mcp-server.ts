@@ -23,8 +23,8 @@ import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
 import { uploadFiles, type UploadArgs } from './upload-files.js';
 import { CONSENT_TEXT, NOTE_MAX, cleanNote, countCall, currentReport, noteQuestion, sendNote, turnOff, turnOn, usageAvailable, usageCommand, usageOn } from './usage.js';
-import { hasToken, tokenSupported, NOT_SET_UP } from './figma-token.js';
-import { readComments, type CommentArgs } from './figma-comments.js';
+import { hasToken, repliesAllowed, tokenSupported, NOT_SET_UP, REPLIES_OFF } from './figma-token.js';
+import { readComments, replyToComment, type CommentArgs } from './figma-comments.js';
 import { searchLibrary, type LibraryArgs } from './figma-library.js';
 import { writeForAgent, tempExportPath, listWritten, cleanWritten } from './written-files.js';
 import { BRIDGE_VERSION } from './types.js';
@@ -338,7 +338,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
     const scope = resolveToolScope(session.toolScopeSpec);
     const token = hasToken();
     return {
-      tools: TOOLS.filter((t) => toolInScope(t.name, scope) && !tokenToolHidden(t.name, token) && !usageHidden(t.name)).map((t) => ({
+      tools: TOOLS.filter((t) => toolInScope(t.name, scope) && !tokenToolHidden(t.name, token, repliesAllowed()) && !usageHidden(t.name)).map((t) => ({
         name: t.name,
         description: t.description,
         inputSchema: toolInputSchema(t.name),
@@ -476,7 +476,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
   async function handleCall(name: string, args: Record<string, unknown>): Promise<any> {
     const def = TOOLS.find((t) => t.name === name);
     if (!def || usageHidden(name) || (tokenToolHidden(name, false) && !tokenSupported())) return errorResult(`Unknown tool: ${name}`);
-    if (tokenToolHidden(name, hasToken())) return errorResult(`figma_token_missing: ${NOT_SET_UP()}`);
+    if (tokenToolHidden(name, hasToken(), repliesAllowed())) return errorResult(hasToken() ? `figma_replies_off: ${REPLIES_OFF()}` : `figma_token_missing: ${NOT_SET_UP()}`);
 
     // Per-call file: on_file {file, tool, args}, or a `file` argument on the tools in FILE_ARG_TOOLS.
     if (name === 'on_file') {
@@ -747,7 +747,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
       if (!token && a.categories?.includes('figma_api')) return errorResult(tokenSupported() ? `figma_token_missing: ${NOT_SET_UP()}` : 'unknown category: figma_api');
       const r = mergeToolScope(session.toolScopeSpec, a.categories ?? [], a.unload ?? []);
       if (!r.ok) return errorResult(r.error);
-      r.added = r.added.filter((n) => !tokenToolHidden(n, token) && !usageHidden(n));
+      r.added = r.added.filter((n) => !tokenToolHidden(n, token, repliesAllowed()) && !usageHidden(n));
       session.toolScopeSpec = r.spec;
       if (r.added.length || r.removed.length) {
         setTimeout(() => {
@@ -802,7 +802,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
       }
       if (wanted) {
         const d = usageHidden(wanted) || (tokenToolHidden(wanted, false) && !tokenSupported()) ? null : toolDetail(wanted);
-        if (d && tokenToolHidden(wanted, hasToken())) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', tool: wanted, category: d.category, note: NOT_SET_UP() });
+        if (d && tokenToolHidden(wanted, hasToken(), repliesAllowed())) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', tool: wanted, category: d.category, note: hasToken() ? REPLIES_OFF() : NOT_SET_UP() });
         if (!d) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', error: `no such tool: ${wanted}` });
         return okResult({ scope: session.toolScopeSpec ?? 'core (default)', ...d, inScope: toolInScope(wanted, scope) });
       }
@@ -810,7 +810,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         scope: session.toolScopeSpec ?? 'core (default)',
         howToChange:
           "Call grip_load_tools {categories:[...]} to load a category into this session. Or set the launch scope: env GRIP_TOOLS=core,<category> (stdio) / ?tools=core,<category> (HTTP). run_script reaches any tool regardless. Call grip_capabilities {tool:'<name>'} for a tool's full detail.",
-        categories: toolCategorySummary(scope, usageHidden).filter((c) => c.name !== 'figma_api' || hasToken()),
+        categories: toolCategorySummary(scope, (n) => usageHidden(n) || (n === 'reply_to_comment' && !repliesAllowed())).filter((c) => c.name !== 'figma_api' || hasToken()),
         ...(!hasToken() && tokenSupported() ? { figmaToken: NOT_SET_UP() } : {}),
       });
     }
@@ -877,6 +877,12 @@ export function createSession(bridge: PluginBridge): LiveSession {
     }
 
     // Comments through the user's own token, for a file that is open with the plugin (figma-comments.ts).
+    if (name === 'reply_to_comment') {
+      try {
+        const a = parsed.data as { threadId: string; text: string };
+        return okResult(await replyToComment(a, await bridge.resolveFile(session), canAskUser(server), (q) => askUserToConfirm(server, q, 300_000)));
+      } catch (err) { return errorResult((err as Error).message); }
+    }
     if (name === 'figma_comments') {
       try { return okResult(await readComments(parsed.data as CommentArgs, await bridge.resolveFile(session))); }
       catch (err) { return errorResult((err as Error).message); }
@@ -1093,6 +1099,11 @@ function updateSummary(s: UpdateState | null = getUpdateState(), plugins: Plugin
 // Ask the person (not the agent) to confirm an install, through MCP elicitation
 // (a form-less confirm). 'unsupported' = this client cannot ask; anything but an
 // explicit accept (decline, cancel, timeout after 60s, error) counts as a decline.
+// Can this agent's app show the user a question at all?
+function canAskUser(server: Server): boolean {
+  const caps = server.getClientCapabilities()?.elicitation;
+  return !!caps && (!!caps.form || Object.keys(caps).length === 0);
+}
 async function askUserToConfirm(server: Server, message: string, maxMs = 60_000): Promise<'accept' | 'decline' | 'unsupported'> {
   const caps = server.getClientCapabilities()?.elicitation;
   if (!caps) return 'unsupported';
@@ -1168,7 +1179,7 @@ function okResult(data: unknown) {
 }
 
 const usageHidden = (name: string): boolean => name === 'grip_usage' && !usageAvailable();
-const tokenTools = () => ({ ready: hasToken(), notSetUp: tokenSupported() ? NOT_SET_UP() : null });
+const tokenTools = () => ({ ready: hasToken(), replies: repliesAllowed(), repliesOff: REPLIES_OFF(), notSetUp: tokenSupported() ? NOT_SET_UP() : null });
 
 function errorResult(message: string) {
   return {

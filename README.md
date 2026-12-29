@@ -232,7 +232,7 @@ CHANGELOG.md      what changed in each release (also the release notes)
 ```
 
 - **[`CLAUDE.md`](./CLAUDE.md)** — architecture (canonical).
-- **[`TOOLS.md`](./TOOLS.md)** — the 164-tool surface (canonical).
+- **[`TOOLS.md`](./TOOLS.md)** — the 165-tool surface (canonical).
 
 ## What Figma does not allow
 
@@ -255,7 +255,7 @@ What Grip reads has limits too. It marks layers that are hidden or fully transpa
 
 Grip needs no Figma token. If you add one, Grip also talks to api.figma.com, and your agent can do two more things with the file you have open:
 
-- **Read its comments:** the text, who wrote it, the replies and the layer it is pinned to. It cannot write or resolve them.
+- **Read its comments:** the text, who wrote it, the replies and the layer it is pinned to. It cannot write or resolve them, unless you also [allow replies](#replying-to-comments).
 - **Search its libraries:** ask for "the primary button from our library" and your agent finds the published component or style and puts it into your file. If the file already uses anything from a library, Grip finds that library by itself. Figma does not tell Grip about a library you switched on but have not used yet; add its link once with `figma-token --add-library <link>`. Only published items are found, and the list can be an hour old.
 
 ```bash
@@ -268,12 +268,24 @@ The command says which permissions to tick in Figma (Settings → Security → P
 
 Know this before you set it up:
 
-- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests and 10 library requests a minute, and Dev and Full seats at least 25 and 50. For a file on Figma's Starter plan it is 5 and 10 whatever your seat. Grip needs about four library requests for each library, then none for an hour. It says the real limit can be lower. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
+- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests and 10 library requests a minute, and Dev and Full seats at least 25 and 50. For a file on Figma's Starter plan it is 5 and 10 whatever your seat. Figma says the real limit can be lower. Grip needs about four library requests for each library, then none for an hour. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
 - **A token lasts 90 days at most.** Then you make a new one and run the command again.
 - **It is stored in `~/.grip/figma-token.json`,** which only your account can read. An agent that can run commands on your computer could read it too, so give the token only the permissions the command names.
 - **The account behind the token must be able to open the file, and the library.** With several Figma accounts or teams, make the token in the right one. A file saved only on your computer has no comments Figma could give.
 
 Grip sends the token to api.figma.com and nowhere else. It is never in an answer to your agent, in a log or in the plugin. Without a token these tools do not exist for your agent, and Grip never contacts Figma's servers itself.
+
+#### Replying to comments
+
+Off unless you take a separate step in a terminal, with a new token that may also write comments:
+
+```bash
+~/.grip/runtime/node ~/.grip/grip-bridge.mjs figma-token --allow-replies
+```
+
+Your agent can then propose a reply to a comment thread. You see the exact text each time, and Grip posts it in your name only if you say yes. If your agent's app cannot show you that question, Grip refuses to post. If you have set the app to answer questions by itself, Grip cannot notice it, so leave that off.
+
+Such a token can post and delete your comments wherever your account can comment. An agent that can run commands on your computer could read it and post without asking Grip, so take this step only if you want replies. `--no-replies` switches it off again; adding a token the ordinary way does too.
 
 ## Pairing
 
