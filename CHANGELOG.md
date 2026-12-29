@@ -2,6 +2,36 @@
 
 Newest first. Each `## <version>` heading is the exact version number; the GitHub Release for that version uses its section as the release notes. The history starts at 0.6.0.
 
+## 0.19.0
+
+**Your agent does the routine work in fewer steps.** Exporting twelve icons, looking at a finished frame or adding a folder of images used to take a call for every file.
+
+- **Many exports in one call.** `export_node` takes up to 20 layers and writes one file for each into a folder, named after the layers. If one fails, the others still arrive.
+- **The original images inside a design.** `originals:true` saves the pictures used in a frame as they were uploaded, not a rendering of them.
+- **Your agent sees its work.** `preview:true` returns a small picture with the export, about 500 px and larger on request. The full image is still saved. If nothing has changed since the last look, Grip says so and sends no picture.
+- **Many images and SVG files into Figma in one call**, up to 50, with a report for each file. All SVGs of one call are one undo step. Every file is checked first: a file that is not a complete image, or an SVG with scripts, outside links or entities, is refused.
+
+**Grip runs in Figma Slides.** Your agent can create, fill, reorder and export slides. Figma gives plugins no components and no pages there, and Grip now says so plainly.
+
+**Exports go where you want them, and you can see what Grip wrote.**
+
+- Any normal folder works: your project, Dropbox and other cloud folders, another drive, `/tmp`. Hidden and system folders stay closed.
+- Grip keeps a list of the files it writes for your agent, and moves them to the Trash when you ask. Files changed since, and files that were there before Grip, are left alone. Exports without a chosen place are deleted after 5 days.
+
+**Optional: your own Figma token.** Grip still needs none, and without one it never contacts Figma's servers itself. With one:
+
+- Your agent can read the comments on the open file.
+- It can find published components and styles in the libraries that file uses, and put them into it.
+- On a Mac you can paste the token into a system password box, which your agent can open for you.
+- Replying to comments is a separate step with a separate token. You see the exact text each time, and it is posted only on your yes.
+
+**Also**
+
+- A call no longer hangs when the bridge is gone for good. Your agent gets an answer that says whether the change may already have been made.
+- The Grip skill has new advice on exports, uploads, slides and the list of written files.
+
+This release changes the plugin and the bridge. An older plugin keeps working with the new bridge, but SVG files through `upload_image_from_path` and Figma Slides need the plugin of 0.19.0.
+
 ## 0.18.0
 
 **Building a frame in one call works, and your agent can tell what is really visible.** Agents stopped halfway through a design, read hidden layers as if they were on screen, and had to load two everyday tools first.
