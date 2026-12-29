@@ -240,6 +240,7 @@ Grip works through a Figma plugin, so it can do what Figma lets a plugin do, and
 
 - **Your access counts.** Grip changes a file only if you can edit it yourself. Your seat, your plan and the file's sharing settings apply to Grip exactly as they apply to you, for example for the number of variable modes.
 - **The file has to be open** in Figma Desktop with the Grip plugin running. Grip cannot open a file for you.
+- **Three kinds of files:** Grip runs in Figma design files, FigJam and Figma Slides. Not everything exists everywhere: in Slides, Figma gives plugins no components and no pages.
 - **Not available to plugins at all:** comments, and publishing a library. Reading comments is possible with [your own Figma token](#optional-your-own-figma-token).
 - **Figma does one thing at a time.** A very long step can make Figma pause, and Figma has no way to stop a step that has started. Grip splits long work where it can.
 

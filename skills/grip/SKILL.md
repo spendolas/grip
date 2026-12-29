@@ -35,6 +35,7 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | Use a library component by key | `import_component_by_key` | `library` |
 | Put images or SVG files from disk into Figma | `upload_image_from_path {paths:[...]}`, up to 50 in one call. An image gives an `imageHash` for an IMAGE fill; an `.svg` becomes a layer. In a script: `importImage('/abs/path.png')` | `assets` |
 | SVG text, boolean, flatten | `create_node_from_svg`, `boolean_operation`, `flatten_nodes` | `vector` |
+| Slides (in a Figma Slides file) | `create_slide`, then `create_tree` / `create_node` with the slide as `parentId`; reorder with `slides_canvas {op:'move_nodes', nodeIds, row, column}`. No components or pages there | `slides` |
 | List pages | `list_pages` | `read` |
 | Audit a page or subtree | `get_audit` | |
 | Read annotations; read or draw measurements | `get_annotations`, `measurement {op:'list'}` / `{op:'add'}` | `devmode` |

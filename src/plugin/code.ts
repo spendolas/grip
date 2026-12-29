@@ -661,6 +661,14 @@ const DETAIL_STANDARD = [
   'componentId', 'componentName', 'variantProperties',
 ];
 
+// Not every kind of Figma file has every function: Slides has no components and no pages, for example. Figma itself
+// only says "not a function".
+function needs(fn: string, what: string): void {
+  if (typeof (figma as any)[fn] === 'function') return;
+  const where = ({ slides: 'Figma Slides', figjam: 'FigJam', figma: 'design', dev: 'Dev Mode' } as Record<string, string>)[figma.editorType] ?? figma.editorType;
+  throw new Error(`not_in_this_editor: Figma does not let plugins create ${what} in ${where} files. Nothing was changed.`);
+}
+
 function focusedSlideCtx(): Record<string, unknown> {
   try {
     const f = (figma.currentPage as any).focusedSlide;
@@ -1822,7 +1830,12 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
           format: fmt,
           constraint: { type: constraintType, value: constraintValue },
         };
-        const bytes = await (node as ExportMixin).exportAsync(settings);
+        const skipped = fmt === 'PDF' && node.type === 'SLIDE' && (node as any).isSkippedSlide === true;
+        let bytes: Uint8Array;
+        try { bytes = await (node as ExportMixin).exportAsync(settings); } catch (e) {
+          if (skipped) throw new Error(`Figma does not export a skipped slide as PDF. PNG and SVG work, or set isSkippedSlide to false on ${params.nodeId} first.`);
+          throw e;
+        }
         return { format: fmt, data: bytesToBase64(bytes) };
       }
       if (fmt === 'MP4' || fmt === 'GIF' || fmt === 'WEBM') {
@@ -2064,6 +2077,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
 
     // ---------- pages ----------
     case 'create_page': {
+      needs('createPage', 'pages');
       const page = figma.createPage();
       if (params.name) page.name = params.name;
       if (params.makeCurrent) await figma.setCurrentPageAsync(page);
@@ -2113,6 +2127,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return { success: true };
     }
     case 'create_component_from_node': {
+      needs('createComponentFromNode', 'components');
       const n = await getNode(params.nodeId);
       if (!('parent' in n)) throw new Error(`Node ${params.nodeId} cannot become a component`);
       const c = figma.createComponentFromNode(n as SceneNode);
@@ -3292,12 +3307,16 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
     }
     case 'slides_move_nodes_to_coord': {
       const ids: string[] = asIds(params.nodeIds);
-      const nodes: SceneNode[] = [];
-      for (const id of ids) {
-        const node = await getNode(id);
-        if ('parent' in node) nodes.push(node as SceneNode);
-      }
-      (figma as any).moveNodesToCoord?.(nodes, { row: params.row, column: params.column });
+      if (typeof (figma as any).moveNodesToCoord !== 'function') throw new Error('not_in_this_editor: only Figma Slides files have a grid of slides.');
+      if (!ids.length) throw new Error('move_nodes: nodeIds required');
+      const at = [params.row, params.column].map((v, i) => {
+        if (v === undefined || v === null) return undefined;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0) throw new Error(`move_nodes: ${i ? 'column' : 'row'} must be a whole number from 0`);
+        return n;
+      });
+      for (const id of ids) await getNode(id);      // a clear error for a missing one, before anything moves
+      (figma as any).moveNodesToCoord(ids, at[0], at[1]);
       return { success: true };
     }
     case 'set_slide_transition': {
@@ -3356,6 +3375,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
     case 'export_tree':
       return await exportTree(params);
     case 'import_tree':
+      if (/"type":"COMPONENT/.test(JSON.stringify(params))) needs('createComponent', 'components');
       return await importTree(params);
     case 'copy_check':
       return await copyCheck(params);
@@ -4024,6 +4044,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
 
     // ---------- variants + paint variable binding ----------
     case 'combine_as_variants': {
+      needs('combineAsVariants', 'variants');
       const ids: string[] = asIds(params.nodeIds);
       if (ids.length < 2) throw new Error('combine_as_variants: need ≥2 components');
       const comps: ComponentNode[] = [];
@@ -4042,6 +4063,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return { id: set.id, name: set.name, type: set.type };
     }
     case 'create_component_set': {
+      needs('createComponent', 'components');
       const MAX_VARIANTS = 200;
       const axes = params.axes;
       if (!axes || typeof axes !== 'object' || Array.isArray(axes)) {
@@ -5265,6 +5287,7 @@ async function createByType(params: any, place?: { parent: BaseNode & ChildrenMi
       node = figma.createVector();
       break;
     case 'COMPONENT':
+      needs('createComponent', 'components');
       node = figma.createComponent();
       break;
     case 'TEXT': {

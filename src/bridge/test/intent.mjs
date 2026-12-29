@@ -74,6 +74,8 @@ assert.ok(!I.categoryIndexLine(resolveToolScope('core,assets')).includes('assets
     ['save the original images', 'export', ['export_node']],
     ['export several layers', 'export', ['export_node']],
     ['connector in figjam', 'figjam', ['create_connector']],
+    ['make a slide deck', 'slides', ['create_slide', 'slides_canvas']],
+    ['reorder the slides', 'slides', ['slides_canvas']],
   ]) {
     const m = one(need);
     assert.strictEqual(m.recipe, recipe, need);

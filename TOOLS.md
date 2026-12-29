@@ -850,6 +850,7 @@ Merged: read/write per-user client storage, dispatched on `op`.
 ### `create_link_preview` — link preview from URL (FigJam).
 ### `create_page_divider` — divider in pages list.
 ### `create_slide` / `create_slide_row` — Slides editor.
+Grip runs in Figma design files, FigJam and Figma Slides. In a Slides file put layers on a slide by passing its id as `parentId`. Reading, text, bulk changes, styles, variables, export and undo work as in a design file. Figma has no components, variants or pages for plugins in Slides: those tools answer `not_in_this_editor`. A skipped slide exports as PNG or SVG, not as PDF.
 ### `create_code_block` — FigJam code block. Params: `code`, `language`, `parentId`.
 
 All return `{ id, type, ... }` with editor-specific extras.
@@ -859,7 +860,7 @@ Merged, Slides editor only: manage the canvas row grid, dispatched on `op`.
 - `op: 'create_row'` — `{ op }` (was `slides_create_canvas_row`).
 - `op: 'get_grid'` — `{ op }` → the current canvas grid (was `slides_get_canvas_grid`).
 - `op: 'set_grid'` — `{ op, grid }` (was `slides_set_canvas_grid`).
-- `op: 'move_nodes'` — `{ op, nodeIds, row, column }` (was `slides_move_nodes_to_coord`).
+- `op: 'move_nodes'` — `{ op, nodeIds, row, column }` (was `slides_move_nodes_to_coord`): moves slides to that place in the grid; both count from 0, and a missing `row` or `column` leaves the choice to Figma.
 - `op: 'focus'` — the slide in single-slide view (`currentPage.focusedSlide`). `{ op }` reads → `{ focusedSlideId }` (null if none); `{ op, nodeId: '<SLIDE id>' }` focuses it; `{ op, nodeId: null }` clears. `get_page_context` also returns `focusedSlideId` (only when a slide is focused).
 - SLIDE nodes: `isSkippedSlide` (skipped in presentation) is read by `get_node` and written with `set_node_property`. The deprecated `getSlideGrid`/`setSlideGrid` are superseded by `get_grid`/`set_grid` (canvas grid) and not wrapped separately.
 
