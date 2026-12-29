@@ -24,6 +24,7 @@ import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
 import { uploadFiles, type UploadArgs } from './upload-files.js';
 import { hasToken, tokenSupported, NOT_SET_UP } from './figma-token.js';
 import { readComments, type CommentArgs } from './figma-comments.js';
+import { searchLibrary, type LibraryArgs } from './figma-library.js';
 import { writeForAgent, tempExportPath, listWritten, cleanWritten } from './written-files.js';
 import { BRIDGE_VERSION } from './types.js';
 import {
@@ -854,6 +855,13 @@ export function createSession(bridge: PluginBridge): LiveSession {
     if (name === 'figma_comments') {
       try { return okResult(await readComments(parsed.data as CommentArgs, await bridge.resolveFile(session))); }
       catch (err) { return errorResult((err as Error).message); }
+    }
+
+    if (name === 'search_library') {
+      try {
+        const f = await bridge.resolveFile(session);
+        return okResult(await searchLibrary(parsed.data as LibraryArgs, { fileName: f.fileName, usage: (p) => bridge.request('get_library_usage', p, session) }));
+      } catch (err) { return errorResult((err as Error).message); }
     }
 
     if (name === 'upload_image_from_path') {

@@ -232,7 +232,7 @@ CHANGELOG.md      what changed in each release (also the release notes)
 ```
 
 - **[`CLAUDE.md`](./CLAUDE.md)** — architecture (canonical).
-- **[`TOOLS.md`](./TOOLS.md)** — the 162-tool surface (canonical).
+- **[`TOOLS.md`](./TOOLS.md)** — the 163-tool surface (canonical).
 
 ## What Figma does not allow
 
@@ -253,20 +253,23 @@ What Grip reads has limits too. It marks layers that are hidden or fully transpa
 
 ### Optional: your own Figma token
 
-Grip needs no Figma token. If you add one, Grip also talks to api.figma.com, and your agent can **read the comments** on the file you have open: the text, who wrote it, the replies and the layer it is pinned to. It cannot write or resolve them.
+Grip needs no Figma token. If you add one, Grip also talks to api.figma.com, and your agent can do two more things with the file you have open:
+
+- **Read its comments:** the text, who wrote it, the replies and the layer it is pinned to. It cannot write or resolve them.
+- **Search its libraries:** ask for "the primary button from our library" and your agent finds the published component or style and puts it into your file. If the file already uses anything from a library, Grip finds that library by itself. Figma does not tell Grip about a library you switched on but have not used yet; add its link once with `figma-token --add-library <link>`. Only published items are found, and the list can be an hour old.
 
 ```bash
 ~/.grip/runtime/node ~/.grip/grip-bridge.mjs figma-token
 ```
 
-The command says which permission to tick in Figma (Settings → Security → Personal access tokens) and asks for the token at a hidden prompt. `--status` shows whether one is stored, `--remove` deletes it. Never paste a token into a chat with your agent: Grip has no way to take it from there.
+The command says which permissions to tick in Figma (Settings → Security → Personal access tokens) and asks for the token at a hidden prompt. `--status` shows whether one is stored, `--remove` deletes it and the library links. Never paste a token into a chat with your agent: Grip has no way to take it from there.
 
 Know this before you set it up:
 
-- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests a minute, and Dev and Full seats at least 25. It says the real limit can be lower. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
+- **Figma sets the limits, by seat.** Figma's table gives View and Collab seats up to 5 comment requests and 10 library requests a minute, and Dev and Full seats at least 25 and 50. Grip needs about four library requests for each library, then none for an hour. It says the real limit can be lower. [Figma's current limits](https://developers.figma.com/docs/rest-api/rate-limits/).
 - **A token lasts 90 days at most.** Then you make a new one and run the command again.
-- **It is stored in `~/.grip/figma-token.json`,** which only your account can read. An agent that can run commands on your computer could read it too, so give the token only the permission the command names.
-- **The account behind the token must be able to open the file.** A file saved only on your computer has no comments Figma could give.
+- **It is stored in `~/.grip/figma-token.json`,** which only your account can read. An agent that can run commands on your computer could read it too, so give the token only the permissions the command names.
+- **The account behind the token must be able to open the file, and the library.** With several Figma accounts or teams, make the token in the right one. A file saved only on your computer has no comments Figma could give.
 
 Grip sends the token to api.figma.com and nowhere else. It is never in an answer to your agent, in a log or in the plugin. Without a token these tools do not exist for your agent, and Grip never contacts Figma's servers itself.
 

@@ -1,11 +1,12 @@
-// `node ~/.grip/grip-bridge.mjs figma-token [--status|--remove]`
+// `node ~/.grip/grip-bridge.mjs figma-token [--status|--remove|--add-library <link>|--remove-library <link>]`
 //
 // The only way a Figma token gets into Grip: typed or pasted by the user at a hidden prompt in a terminal. It is
 // refused as an argument (shell history) and through a pipe (the command that fills the pipe ends up in history or in
 // an agent's log). Works through files under GRIP_HOME only and never starts a daemon.
 import {
-  FigmaApiError, LIMITS_TEXT, askFigma, hasToken, looksLikeToken, readState, removeToken, saveToken, tokenAddedAt, tokenCommand, tokenSupported,
+  FigmaApiError, LIMITS_TEXT, askFigma, hasToken, looksLikeToken, readState, removeToken, saveToken, tokenAddedAt, tokenCommand, tokenSupported, updateState,
 } from './figma-token.js';
+import { probeLibrary } from './figma-library.js';
 
 export function isFigmaTokenCli(argv: string[]): boolean {
   return !argv.includes('--daemon') && argv[2] === 'figma-token';
@@ -13,6 +14,8 @@ export function isFigmaTokenCli(argv: string[]): boolean {
 
 export const SCOPES: ReadonlyArray<{ scope: string; what: string }> = [
   { scope: 'file_comments:read', what: 'read comments' },
+  { scope: 'library_assets:read', what: 'find the library a component comes from' },
+  { scope: 'library_content:read', what: 'search library components and styles' },
 ];
 
 export interface TokenIo {
@@ -27,11 +30,12 @@ const DAY = 86_400_000;
 export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo()): Promise<number> {
   const rest = argv.slice(3);
   if (!tokenSupported()) { io.out('This build of Grip has no Figma token support.'); return 1; }
+  if (rest.length === 2 && (rest[0] === '--add-library' || rest[0] === '--remove-library')) return library(rest[0] === '--add-library', rest[1]!, io);
   const unknown = rest.filter((a) => !['--status', '--remove'].includes(a));
   if (unknown.length) {
     // Never repeats the argument: it may be the token.
     io.out('Nothing was saved. Do not put a token on the command line: it stays in your shell history. If you just did, revoke it in Figma and make a new one.');
-    io.out(`Run ${tokenCommand()} without anything after it and paste the token when asked. Also: --status, --remove.`);
+    io.out(`Run ${tokenCommand()} without anything after it and paste the token when asked. Also: --status, --remove, --add-library <link>, --remove-library <link>.`);
     return 2;
   }
   if (rest.includes('--status')) return status(io);
@@ -110,7 +114,41 @@ function status(io: TokenIo): number {
   io.out(`Figma token: stored${Number.isFinite(days) ? `, added ${added.slice(0, 10)} (${days} day${days === 1 ? '' : 's'} ago)` : ''}. The token itself is never shown.`);
   if (days >= 80) io.out('Figma tokens last 90 days at most, so this one ends soon or has ended.');
   const last = readState().last;
+  const libs = readState().libraries ?? [];
+  if (libs.length) io.out('Libraries added by link:');
+  for (const l of libs) io.out(`  ${l.name ?? 'unnamed'}  https://www.figma.com/design/${l.key}`);
   io.out(last ? `Last request: ${last.at.slice(0, 16).replace('T', ' ')} UTC, ${last.ok ? 'worked' : `failed (${last.code ?? 'unknown'})`}.` : 'Not used yet.');
+  return 0;
+}
+
+// A library's link. The part that counts is the main file's key: nothing can be published from a branch.
+export function parseLibraryLink(link: string): { key: string; name?: string } | null {
+  const m = link.trim().match(/^(?:https?:\/\/)?(?:www\.)?figma\.com\/(?:design|file)\/([A-Za-z0-9]{10,128})(?:\/([^?#]*))?(?:[?#].*)?$/i);
+  if (!m) return null;
+  let name = '';
+  try { name = decodeURIComponent((m[2] ?? '').replace(/^branch\/[^/]+\/?/, '').split('/')[0]!); } catch { /* an odd name is no name */ }
+  name = name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/-+/g, ' ').trim().slice(0, 100);
+  return { key: m[1]!, ...(name ? { name } : {}) };
+}
+
+const MAX_ADDED = 20;
+// Links are no secret, so they may be arguments. Here and not a tool: which libraries Grip may ask about is the user's choice.
+async function library(add: boolean, link: string, io: TokenIo): Promise<number> {
+  const l = parseLibraryLink(link);
+  if (!l) { io.out('That is not a link to a Figma design file. Open the library file in Figma, use Share > Copy link, and pass that.'); return 2; }
+  const have = readState().libraries ?? [];
+  if (!add) {
+    const had = have.some((x) => x.key === l.key);
+    updateState((s) => { s.libraries = (s.libraries ?? []).filter((x) => x.key !== l.key); });
+    io.out(had ? 'Removed.' : 'That library was not in the list.');
+    return 0;
+  }
+  if (!hasToken()) { io.out(`Add a Figma token first: ${tokenCommand()}`); return 1; }
+  if (have.length >= MAX_ADDED && !have.some((x) => x.key === l.key)) { io.out(`There are already ${MAX_ADDED} libraries. Remove one first with --remove-library.`); return 1; }
+  let count: number;
+  try { count = await probeLibrary(l.key); } catch (err) { io.out(`Not added. ${(err as Error).message.replace(/^\w+: /, '')}`); return 1; }
+  updateState((s) => { s.libraries = [...(s.libraries ?? []).filter((x) => x.key !== l.key), { ...l, addedAt: new Date().toISOString() }]; });
+  io.out(`Added${l.name ? ` "${l.name}"` : ''}: ${count} published component${count === 1 ? '' : 's'} (each variant counts).${count ? '' : ' If you expected some, publish them in Figma first: only published items can be found.'}`);
   return 0;
 }
 

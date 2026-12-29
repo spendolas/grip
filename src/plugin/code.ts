@@ -3790,6 +3790,9 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return plainData((figma as any).motion.physicalSpringToNormalized(coerce(params.spring)));
     }
     case 'get_library_usage': {
+      const setOf = (mc: ComponentNode) => {
+        try { const p = mc.parent; return p && p.type === 'COMPONENT_SET' ? { setKey: (p as ComponentSetNode).key, setName: p.name } : {}; } catch (e) { return {}; }
+      };
       const breathe = () => new Promise((r) => setTimeout(r, 0));
       const styleIdProps = ['fillStyleId', 'strokeStyleId', 'effectStyleId', 'gridStyleId', 'textStyleId'];
       const batchResolveCap = typeof params.maxResolve === 'number' && params.maxResolve > 0 ? params.maxResolve : 1500;
@@ -3839,7 +3842,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
 
       // Process a batch window of the cached node list, bounded by resolve count
       // and wall-clock so one call never trips the timeout.
-      const comps = new Map<string, string>();
+      const comps = new Map<string, { name: string; key: string; setKey?: string; setName?: string }>();
       const styles: Array<{ name: string; key: string; type: string }> = [];
       const t0 = Date.now();
       let resolves = 0, processed = 0;
@@ -3857,7 +3860,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
           }
         }
         if (n.type === 'INSTANCE') {
-          try { const mc = await n.getMainComponentAsync(); resolves++; if (mc && (mc as any).remote) comps.set(mc.key, mc.name); } catch (e) {}
+          try { const mc = await n.getMainComponentAsync(); resolves++; if (mc && (mc as any).remote && !comps.has(mc.key)) comps.set(mc.key, { name: mc.name, key: mc.key, ...setOf(mc) }); } catch (e) {}
         }
         if (processed % 300 === 0) await breathe();
       }
@@ -3868,7 +3871,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         scope: scan.scope,
         complete: done,
         nextCursor: done ? null : scanId,   // loop until null → union is COMPLETE
-        remoteComponents: Array.from(comps, ([key, name]) => ({ name, key })),  // key+name only — no source filename
+        remoteComponents: [...comps.values()],                                   // key+name (+ the set of a variant), no source filename
         remoteStyles: styles,                                                    // key+name+type — no source filename
         progress: { scanned: scan.i, total: nodes.length, pages: scan.roots.length, pagesListed: scan.page },
         limitations: [

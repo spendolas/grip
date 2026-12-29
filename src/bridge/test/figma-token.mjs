@@ -32,7 +32,7 @@ const { shapeComments, readComments } = await import('../dist/figma-comments.js'
 const { WebSocket } = await import('ws');
 const { PluginBridge } = await import('../dist/ws-server.js');
 const { createSession } = await import('../dist/mcp-server.js');
-const { TOOLS } = await import('../dist/tools.js');
+const { TOOLS, TOOL_CATEGORIES } = await import('../dist/tools.js');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const timer = setTimeout(() => { realErr('figma-token.mjs: timed out\n'); process.exit(1); }, 60_000);
@@ -187,6 +187,8 @@ const LIST = { comments: [
   const got = await on.call('figma_comments', {}); assert.ok(!got.isError, got.text); assert.strictEqual(got.json.threads.length, 3); assert.strictEqual(got.json.file, 'File');
   assert.ok(!(await on.call('figma_comments', { file: KEY })).isError);
   assert.strictEqual(asked.length, 2);
+  const search = await on.call('search_library', { query: 'button' }); assert.ok(!search.isError, search.text); assert.strictEqual(search.json.found, 0); assert.strictEqual(asked.length, 2, 'nothing used, nothing asked');
+  assert.ok((await on.call('search_library', { query: ' ' })).isError);
   for (const t of ['grip_health', 'grip_diagnose', 'list_files', 'grip_capabilities']) await on.call(t);
   assert.match(JSON.stringify((await on.call('grip_capabilities', { need: 'read the comments' })).json), /figma_comments/);
   assert.match((await agent(null)).instructions, /figma_api/);
@@ -195,7 +197,7 @@ const LIST = { comments: [
   assert.ok(!existsSync(T.tokenPath()) && !existsSync(join(home, 'figma-api.json')));
   asked.length = 0;
   const off = await agent('all');
-  assert.strictEqual((await off.names()).length, TOOLS.length - 1); assert.ok(!(await off.names()).includes('figma_comments'));
+  assert.strictEqual((await off.names()).length, TOOLS.length - TOOL_CATEGORIES.figma_api.length); assert.ok(!(await off.names()).includes('figma_comments'));
   assert.ok(!/figma_api|figma-token/.test((await agent(null)).instructions), 'no mention at the start of a session');
   assert.ok(!/figma.?token|figma_api/i.test((await off.call('grip_health')).text));
   const caps = (await off.call('grip_capabilities')).json;

@@ -28,7 +28,7 @@ export const CATEGORY_KEYWORDS: Record<Exclude<ToolCategory, 'meta'>, string[]> 
   storage: ['plugin data', 'client storage'],
   subscribe: ['events'],
   misc: ['undo', 'notify', 'versions', 'code blocks', 'users'],
-  figma_api: ['read comments'],
+  figma_api: ['read comments', 'search library'],
 };
 
 // The tools that need the user's Figma token. Without one Grip never brings them up by itself; only somebody who asks
@@ -116,6 +116,9 @@ export const RECIPES: Recipe[] = [
   { id: 'read_annotations', words: ['read annotation', 'get annotation', 'list annotation', 'see annotation', 'show annotation', 'existing annotation', 'what annotation', 'read note', 'read measurement', 'get measurement', 'list measurement', 'show measurement'],
     tools: ['get_annotations', 'annotation_category', 'measurement'],
     hint: 'get_annotations {nodeId} reads the annotations on a layer; annotation_category {op:list} lists their categories; measurement {op:list} or {op:for_node, nodeId} reads measurements.' },
+  { id: 'search_library', words: ['search library', 'find in library', 'library component', 'library search', 'search design system', 'find component in library', 'published component'],
+    tools: ['search_library', 'import_component_by_key', 'import_style_by_key'],
+    hint: 'search_library {query} finds published components and styles of the libraries this file uses and returns keys; import_component_by_key / import_style_by_key bring one into the open file. Read `gaps` in the answer.' },
   { id: 'comments', words: ['comment', 'read comment', 'get comment', 'comment thread', 'feedback', 'review comment'],
     tools: ['figma_comments'],
     hint: 'figma_comments reads the open comment threads on the file, with replies and the layer each is pinned to. One call is one request against Figma\'s limits.' },
@@ -157,14 +160,18 @@ export function matchNeed(need: string, scope: ToolScope, token: TokenTools = NO
   for (const raw of splitNeed(need)) {
     const part = norm(raw);
     let best: { r: Recipe; score: number } | undefined;
+    let needsToken = 0;   // how well a tool fits that needs the Figma token there is not
     for (const r of RECIPES) {
       let score = 0;
       for (const w of r.words) if (wordHit(part, w)) score += w.includes(' ') || w.includes('-') ? 2 : 1;
       for (const t of r.tools) if (part.includes(' ' + t.replace(/_/g, ' ') + ' ') || part.includes(' ' + t + ' ')) score += 3;
-      if (score > 0 && (!best || score > best.score)) best = { r, score };
+      if (r.tools.some((t) => tokenToolHidden(t, token.ready))) needsToken = Math.max(needsToken, score);
+      else if (score > 0 && (!best || score > best.score)) best = { r, score };
     }
-    if (best && best.r.tools.some((t) => tokenToolHidden(t, token.ready))) {
-      matches.push(token.notSetUp ? { need: raw, recipe: best.r.id, tools: [], hint: token.notSetUp, matched: true } : { need: raw, tools: [], matched: false });
+    // Without a token there is always an ordinary answer first, if there is one.
+    const tokenNote = token.notSetUp && needsToken > (best?.score ?? 0) ? token.notSetUp : '';
+    if (!best && needsToken) {
+      matches.push(tokenNote ? { need: raw, tools: [], hint: tokenNote, matched: true } : { need: raw, tools: [], matched: false });
       continue;
     }
     if (best) {
@@ -174,7 +181,7 @@ export function matchNeed(need: string, scope: ToolScope, token: TokenTools = NO
         if (!loaded && true) load.add(category);
         return { name, category, loaded };
       });
-      matches.push({ need: raw, recipe: best.r.id, tools, hint: best.r.hint, matched: true });
+      matches.push({ need: raw, recipe: best.r.id, tools, hint: tokenNote ? `${best.r.hint} ${tokenNote}` : best.r.hint, matched: true });
       continue;
     }
     // No recipe: fall back to category keywords and tool names.

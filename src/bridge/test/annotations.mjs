@@ -14,7 +14,7 @@ const EXPECTED = {
     get_relaunch_data get_audit list_pages list_fonts get_styled_text_segments get_text_content get_text_range_bound_variable
     get_annotations get_deep_link spring_to_normalized list_animation_styles get_animations get_attached_connectors get_stamp_author
     get_slide_transition list_shaders get_library_usage list_library_variables get_image_by_hash get_file_thumbnail_node
-    get_shared_plugin_data get_active_users get_current_user get_buzz_asset_type figma_comments`),
+    get_shared_plugin_data get_active_users get_current_user get_buzz_asset_type figma_comments search_library`),
   // adds something new, or only moves what the session or the user looks at
   add: words(`
     set_active_file grip_load_tools grip_capabilities copy_between_files subscribe load_font load_brushes
@@ -48,7 +48,7 @@ assert.deepStrictEqual([...kind.keys()].filter((n) => !names.includes(n)), [], '
 for (const n of names) assert.deepStrictEqual(toolAnnotations(n), HINTS[kind.get(n)], n);
 
 // The marks agree with what the bridge itself treats as a read.
-const BRIDGE_READS = ['grip_health', 'grip_diagnose', 'list_files', 'get_result', 'wait_idle', 'snapshot', 'grip_measure', 'figma_comments'];
+const BRIDGE_READS = ['grip_health', 'grip_diagnose', 'list_files', 'get_result', 'wait_idle', 'snapshot', 'grip_measure', 'figma_comments', 'search_library'];
 for (const n of EXPECTED.read) assert.ok(BRIDGE_READS.includes(n) || isRetrySafe(n), `${n} is marked read-only but the bridge treats it as a change`);
 for (const [n, m] of Object.entries(MERGED_TOOLS)) {
   if (Object.values(m.map).some((method) => !isRetrySafe(method))) assert.strictEqual(toolAnnotations(n).readOnlyHint, false, `${n} can change something, so it is not read-only`);
