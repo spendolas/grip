@@ -55,7 +55,10 @@ try {
   const refused = async (p, re) => { const r = await w(p); assert.ok(!r.ok, `refused: ${p}`); assert.match(r.error, re, p); };
   assert.equal(await ok(join(home, 'Dropbox', 'Team', 'a.png')), join(dropbox, 'Team', 'a.png'), 'the usual ~/Dropbox link');
   assert.equal(await ok('~/Dropbox/a.png'), join(dropbox, 'a.png'));
-  await ok(join(home, 'Designs', 'a.png')); await ok(join(temp, 'a.png')); await ok(join(root, 'drive', 'Work', 'a.png'));
+  await ok(join(home, 'Designs', 'a.png')); await ok(join(temp, 'a.png'));
+  process.env.GRIP_ALLOWED_DIRS = join(root, 'drive');      // the test's own temp folder may be in a system place
+  await ok(join(root, 'drive', 'Work', 'a.png'));
+  delete process.env.GRIP_ALLOWED_DIRS;
   await refused(join(home, 'Designs', 'innocent', 'a.png'), /hidden/); await refused(join(home, 'Designs', 'keys', 'a.png'), /Library/);
   await refused(join(home, 'Library', 'a.png'), /Library/); await refused(join(home, 'Designs', 'a.svg'), /must end in/); await refused('', /invalid/); await refused('/a\0.png', /invalid/);
   writeFileSync(join(dropbox, 'there.png'), png);

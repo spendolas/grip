@@ -93,7 +93,7 @@ async function stateOf(f: WrittenFile, quick = false): Promise<State> {
 
 async function put(path: string, data: Buffer, flags: string | number): Promise<void> {
   const fh = await open(path, flags);
-  try { await fh.writeFile(data); } finally { await fh.close(); }
+  try { await fh.truncate(0); await fh.writeFile(data); } finally { await fh.close(); }
 }
 
 // Write `data` to `path` and note it. `overwrite` allows an existing file to be replaced; a link never is.
@@ -111,7 +111,7 @@ export async function writeForAgent(path: string, data: Buffer, o: { overwrite?:
     before = await exclusive(readList).then((l) => l.get(real), () => undefined);
     // Still Grip's own file if Grip created it and nobody touched it since.
     if (before && !before.replaced && (await stateOf(before)) === 'unchanged') created = true;
-    await put(path, data, constants.O_WRONLY | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0));
+    await put(path, data, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
   }
   const real = await realpath(path).catch(() => path);
   const mtimeMs = await lstat(real).then((s) => s.mtimeMs, () => undefined);
