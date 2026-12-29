@@ -3475,8 +3475,10 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       return n ? { id: n.id, name: n.name, type: n.type } : null;
     }
     case 'load_brushes': {
-      const list = await (figma as any).loadBrushesAsync?.();
-      return list ?? [];
+      if (typeof (figma as any).loadBrushesAsync !== 'function') throw new Error('not_in_this_editor: this Figma version or editor has no brushes.');
+      const types = params.type === undefined ? ['STRETCH', 'SCATTER'] : [params.type];
+      for (const t of types) await (figma as any).loadBrushesAsync(t);
+      return { loaded: types };
     }
 
     // ---------- tier 7 ----------

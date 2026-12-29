@@ -930,7 +930,7 @@ Merged: apply/remove a manual keyframe track, dispatched on `op`.
 
 ## Figma Draw strokes / transform groups (v0.2.11)
 
-- Dynamic strokes via `set_node_property` (passthrough + serialized): `complexStrokeProperties` (brush/stretch/scatter), `variableWidthStrokeProperties`.
+- Dynamic strokes via `set_node_property` (passthrough + serialized): `complexStrokeProperties` (brush/stretch/scatter), `variableWidthStrokeProperties`. Before a brush: `load_brushes {type?}` (`STRETCH` or `SCATTER`, both without `type`) → `{ loaded }`, once per plugin run; the brush names are in `grip_capabilities {tool:'load_brushes'}`.
 - Newer auto-layout enum values (all plain passthrough, no special handling):
   - `primaryAxisAlignItems`: `'MIN'|'CENTER'|'MAX'|'SPACE_BETWEEN'|'SPACE_EVENLY'|'SPACE_AROUND'` — `SPACE_EVENLY` spaces children evenly with equal gaps before the first, between each pair and after the last (Update 137); `SPACE_AROUND` makes the gaps between children equal with half-size gaps at both ends.
   - `layoutWrap`: `'NO_WRAP'|'WRAP'` — `WRAP` is valid on `layoutMode: 'VERTICAL'` (Update 140) as well as `'HORIZONTAL'`; set `layoutMode` first (Figma throws if the frame has no HORIZONTAL/VERTICAL auto-layout).

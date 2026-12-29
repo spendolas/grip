@@ -1418,7 +1418,9 @@ export const TOOLS: ToolDef[] = [
   { name: 'get_attached_connectors', description: 'List FigJam connectors attached to a node.', schema: z.object({ nodeId: z.string() }) },
   { name: 'set_skip_invisible_instance_children', description: "Toggle figma.skipInvisibleInstanceChildren perf flag.", schema: z.object({ value: z.boolean() }) },
   { name: 'get_file_thumbnail_node', description: 'Read which node is the file thumbnail.', schema: z.object({}) },
-  { name: 'load_brushes', description: 'Buzz only: list available brushes.', schema: z.object({}) },
+  { name: 'load_brushes', description: "Load Figma's built-in brushes, once per plugin run, before giving a stroke a brush with set_node_property complexStrokeProperties. No `type` = both kinds. Names: grip_capabilities {tool:'load_brushes'}.",
+    detail: "Then set_node_property {property:'complexStrokeProperties', value} on a layer with a stroke. STRETCH: {type:'BRUSH', brushType:'STRETCH', brushName, direction:'FORWARD'|'BACKWARD'}; names HEIST, BLOCKBUSTER, GRINDHOUSE, BIOPIC, SPAGHETTI_WESTERN, SLASHER, HARDBOILED, VERITE, EPIC, SCREWBALL, ROM_COM, NOIR, PROPAGANDA, MELODRAMA, NEW_WAVE. SCATTER: {type:'BRUSH', brushType:'SCATTER', brushName, gap (from 0.25), wiggle (from 0), sizeJitter (0 to 3), angularJitter (-180 to 180), rotation (-180 to 180)}; names BUBBLEGUM, WITCH_HOUSE, SHOEGAZE, HONKY_TONK, SCREAMO, DRONE, DOO_WOP, SPOKEN_WORD, VAPORWAVE, OI.",
+    schema: z.object({ type: z.enum(['STRETCH', 'SCATTER']).optional() }) },
 
   // ---------- tier 7 ----------
   { name: 'extend_library_collection_by_key', description: 'Extend a library variable collection into this file by its key (Enterprise plan). `name` names the new extended collection (default "Extended collection"). Find keys with list_library_variables.', schema: z.object({ key: z.string(), name: z.string().optional() }) },

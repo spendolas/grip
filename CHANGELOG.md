@@ -28,6 +28,7 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 **Also**
 
 - A call no longer hangs when the bridge is gone for good. Your agent gets an answer that says whether the change may already have been made.
+- Brush strokes work: your agent can load Figma's stretch and scatter brushes. Before, loading them always failed.
 - The Grip skill has new advice on exports, uploads, slides and the list of written files.
 
 This release changes the plugin and the bridge. An older plugin keeps working with the new bridge, but SVG files through `upload_image_from_path` and Figma Slides need the plugin of 0.19.0.
