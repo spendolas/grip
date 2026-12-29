@@ -71,6 +71,8 @@ assert.ok(!I.categoryIndexLine(resolveToolScope('core,assets')).includes('assets
     ['design tokens', 'variables', ['variable']],
     ['upload an icon', 'image', ['upload_image_from_path']],
     ['take a screenshot', 'export', ['export_node']],
+    ['save the original images', 'export', ['export_node']],
+    ['export several layers', 'export', ['export_node']],
     ['connector in figjam', 'figjam', ['create_connector']],
   ]) {
     const m = one(need);

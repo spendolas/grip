@@ -605,11 +605,14 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'export_node',
     description:
-      "Export a node. Formats: SVG, PNG, JPG, PDF, CSS, JSON, video MP4/GIF/WEBM. Constraint SCALE/WIDTH/HEIGHT. Raster/video are WRITTEN TO DISK and return {path, format, bytes, width?, height?}. Pass `path` for a location, else a temp file is used (kept 5 days); Read it only if you need pixels. SVG/CSS/JSON return inline. `inline:true` forces base64 (not for video). Video rules and more: grip_capabilities {tool:'export_node'}.",
+      "Export a layer, or up to 20 with nodeIds (path = a folder). SVG, PNG, JPG, PDF, CSS, JSON, video MP4/GIF/WEBM. Constraint SCALE/WIDTH/HEIGHT. Raster/video/several are WRITTEN TO DISK and return {path, bytes, width?, height?}; no `path` = a temp file (kept 5 days). Read it only for pixels. SVG/CSS/JSON return inline. `inline:true` = base64 (not video). Original images, video and more: grip_capabilities {tool:'export_node'}.",
     detail:
+      'Several: nodeIds (up to 20) writes one file per layer into the folder `path`, named after the layers; the folder is made if only its last level is missing. originals:true writes the original images used in those layers (every depth, each image once, in its own format; `format` is then ignored). The answer has a row per file; rows marked "not started" (more than 20 files, or over 40 s) need another call. ' +
       'Raster (PNG/JPG/PDF) and video (MP4/GIF/WEBM) default to disk — no base64 crosses MCP unless you set inline:true (raster only). This is deliberate: inline image base64 in tool_results is re-cached every turn of a resumed session and once bloated a resumed agent session to 39MB. Video works only on an ANIMATED top-level frame (uses Figma Motion) and takes fps / quality (MP4/WEBM) / loopCount (GIF); a large video may exceed the 8MB WS response cap — raise GRIP_RESPONSE_CAP_BYTES if so. File safety: `path` can be in any normal folder on any drive, cloud folders (Dropbox, Google Drive, OneDrive, iCloud Drive) and /tmp included. Refused: hidden files and folders (~/.ssh), system folders, the rest of ~/Library, network addresses. It must end in the format\'s extension, and an existing file is only replaced with overwrite:true. Files in a cloud folder upload and may be shared, so use one only when the user named it. Every file is listed: grip_update {action:\'files\'}. Without `path` the file is temporary and deleted after 5 days.',
     schema: z.object({
-      nodeId: z.string(),
+      nodeId: z.string().optional(),
+      nodeIds: z.array(z.string().min(1)).min(1).max(20).optional(),
+      originals: z.boolean().optional(),
       format: z.enum(['SVG', 'PNG', 'JPG', 'PDF', 'CSS', 'JSON', 'MP4', 'GIF', 'WEBM']),
       path: z.string().optional(),
       overwrite: z.boolean().optional(),
@@ -1774,7 +1777,9 @@ function baseInputSchema(name: string): Record<string, unknown> {
       return {
         type: 'object',
         properties: {
-          nodeId: { type: 'string' },
+          nodeId: { type: 'string', description: 'One layer' },
+          nodeIds: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20, description: 'Several layers in one call, instead of nodeId. `path` is then a folder.' },
+          originals: { type: 'boolean', description: 'The original images used in these layers, not a rendering of the layers.' },
           format: { type: 'string', enum: ['SVG', 'PNG', 'JPG', 'PDF', 'CSS', 'JSON', 'MP4', 'GIF', 'WEBM'] },
           path: { type: 'string', description: 'Absolute file path in any normal folder (Dropbox and /tmp too; not hidden or system folders). Leave out for a temporary file.' },
           overwrite: { type: 'boolean', description: 'Replace an existing file at path (default: refuse).' },
@@ -1799,7 +1804,7 @@ function baseInputSchema(name: string): Record<string, unknown> {
           svgSimplifyStroke: { type: 'boolean' },
           ...richReadProps,
         },
-        required: ['nodeId', 'format'],
+        required: ['format'],
         additionalProperties: false,
       };
     case 'set_grid_child_position':

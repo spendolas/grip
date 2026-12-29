@@ -27,7 +27,7 @@ export function snapshotBudgetBytes(): number {
 const IDLE_DROP_MS = Number(process.env.GRIP_SNAPSHOT_IDLE_MS) > 0 ? Number(process.env.GRIP_SNAPSHOT_IDLE_MS) : 30 * 60_000;
 const CHANGED_IDS_MAX = 2000;
 // A fill is one plugin read whose result stays in the bridge. Below the 8MB response backstop.
-const FILL_CAP_BYTES = Math.min(7 * 1024 * 1024, Number(process.env.GRIP_RESPONSE_CAP_BYTES ?? 8 * 1024 * 1024) - 512 * 1024);
+export const FILL_CAP_BYTES = Math.min(7 * 1024 * 1024, Number(process.env.GRIP_RESPONSE_CAP_BYTES ?? 8 * 1024 * 1024) - 512 * 1024);
 const FILL_MAX_NODES = 60_000;
 // What one answer may cost the agent's context.
 const ANSWER_MAX_BYTES = 100 * 1024;

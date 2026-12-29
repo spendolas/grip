@@ -39,6 +39,7 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | Audit a page or subtree | `get_audit` | |
 | Read annotations; read or draw measurements | `get_annotations`, `measurement {op:'list'}` / `{op:'add'}` | `devmode` |
 | See a layer, or export it | `export_node` | |
+| Export several layers, or save the original images in them | `export_node {nodeIds:[...], path:'<folder>'}`, with `originals:true` for the images; up to 20 files per call | |
 
 Exact parameter names matter: `target` for `set_active_file`, `code` for `run_script`, `nodeId` (not `node_id`), `parentId` for `move_node`. Numbers and booleans are not strings.
 

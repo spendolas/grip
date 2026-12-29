@@ -206,8 +206,9 @@ Report team-library items used in the file. **Paginated so the result is COMPLET
 ## Export
 
 ### `export_node`
-Export one node as bytes/string.
-- Params: `nodeId` (req), `format` (req: `SVG | PNG | JPG | PDF | CSS | JSON | MP4 | GIF | WEBM`).
+Export a layer, several layers, or the original images in them.
+- Several: `nodeIds` (1 to 20) instead of `nodeId`. One file per layer, named after it, in the folder `path` (made if only its last level is missing), or temporary files without `path`. `originals: true` writes the original images used in those layers instead, at any depth, each once and in its own format. Returns `{ done, failed, notStarted?, files: [{ nodeId | imageHash, path, bytes } | { ..., error }] }`: one file failing does not stop the others. A call stops after 20 files or 40 seconds and marks the rest `not started`. Files are exported one by one, so other agents get their turn. Same folder rules and the same list as single exports. No video.
+- Params: `nodeId` (req unless `nodeIds`), `format` (req: `SVG | PNG | JPG | PDF | CSS | JSON | MP4 | GIF | WEBM`).
 - Video (`MP4`/`GIF`/`WEBM`): only on an **animated top-level frame** (Figma Motion); **always requires `path`**; takes `fps`, `quality` (`LOW|MEDIUM|HIGH`, MP4/WEBM), `loopCount` (GIF). A large video may exceed the 8MB WS cap → raise `GRIP_RESPONSE_CAP_BYTES`.
 - `path` (optional, absolute file path): the **bridge writes the bytes to disk** and returns `{ path, format, bytes }` instead of inline data. **Required for PNG/JPG/PDF beyond a tiny image** — an inline raster result is base64 that overflows the MCP tool-result token limit and fails before reaching the agent. PNG/JPG/PDF are decoded from base64; SVG/CSS/JSON are written as text. Mirrors `upload_image_from_path` in reverse.
 - `overwrite` (optional boolean): replace a file that already exists at `path` (default: refuse). `path` may be in any normal folder: home, Dropbox / iCloud Drive / Google Drive / OneDrive (also where they live inside `~/Library`), another drive, `/tmp`. Refused: hidden files and folders, system folders, the rest of `~/Library` (`AppData` on Windows), network addresses. More via `GRIP_ALLOWED_DIRS`. It must end in the format's own extension (`.png` for PNG, `.jpg`/`.jpeg` for JPG, and so on); symlinks are resolved first. Every written file is listed: `grip_update {action:'files'}`.

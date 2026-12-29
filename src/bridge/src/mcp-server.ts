@@ -21,6 +21,7 @@ import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
+import { exportMany } from './export-files.js';
 import { uploadFiles, type UploadArgs } from './upload-files.js';
 import { CONSENT_TEXT, NOTE_MAX, cleanNote, countCall, currentReport, noteQuestion, sendNote, turnOff, turnOn, usageAvailable, usageCommand, usageOn } from './usage.js';
 import { hasToken, repliesAllowed, tokenSupported, NOT_SET_UP, REPLIES_OFF } from './figma-token.js';
@@ -913,6 +914,14 @@ export function createSession(bridge: PluginBridge): LiveSession {
     //   • text (SVG/CSS/JSON), no path, not inline → returned inline (cheap)
     if (name === 'export_node') {
       const d = parsed.data as Record<string, unknown>;
+      if (d.nodeIds || d.originals) {
+        try {
+          const r = await exportMany(d, (method, params) => bridge.request(method, params, session));
+          const res = okResult(r);
+          return r.done === 0 && r.failed ? { ...res, isError: true } : res;
+        } catch (err) { return errorResult((err as Error).message); }
+      }
+      if (!d.nodeId) return errorResult('export_node: pass nodeId, or nodeIds for several layers.');
       const fmt = String(d.format ?? '');
       const isText = fmt === 'SVG' || fmt === 'CSS' || fmt === 'JSON';
       const isVideo = fmt === 'MP4' || fmt === 'GIF' || fmt === 'WEBM';
