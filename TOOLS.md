@@ -1,6 +1,6 @@
 # Grip MCP Tools
 
-163 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
+164 tools. Names below are the MCP tool names — Claude Code surfaces them as `mcp__grip__<name>`. All take a JSON params object; all return a JSON result.
 
 **Figma Plugin API coverage:** through plugin update 143 (Nov 18, 2026) and `@figma/plugin-typings` 1.143.0. <!-- figma-api-coverage: update=143 typings=1.143.0 --> The weekly API-updates check reads the marker in this line as its baseline — bump both numbers in the same commit whenever support for newly shipped Plugin API features lands.
 
@@ -714,6 +714,9 @@ Show a Figma toast.
 ### `create_image_from_url`
 Bridge fetches an http(s) URL and registers an image. Returns `{ imageHash }`. Subject to Figma's CORS rules. Only public http(s) URLs: `file:`, `javascript:`, embedded credentials, `localhost` and private or link-local addresses are refused (`GRIP_ALLOW_LOCAL_URLS=1` allows local ones). Same rule for `open_external_url` and `create_link_preview`.
 
+### `grip_usage`
+**Asleep in this version:** there is no address to send to, so the tool is not listed, nothing is counted and nothing is sent. When it is active: `{ action: 'status' | 'offer' | 'stop' | 'note', text? }`. `offer` asks the user whether to share anonymous counts (tools used, failures by code, durations, versions); `note` shows the user a short text word for word and sends it only on their yes. An agent can never say yes for the user.
+
 ### `get_selection_colors`
 - Returns `{ paints, styles }` aggregating colors across the current selection. Null if too many.
 
@@ -950,7 +953,7 @@ Applied via `set_node_property` fills/strokes/effects (fully-shaped objects pass
 
 ## Tool scoping (`GRIP_TOOLS`)
 
-By default an agent only sees the `core` scope (38 everyday tools, `create_tree` and `replace_text` among them) plus the 13 `meta` tools, not all 163 — this keeps per-turn schema weight small. Widen the scope per agent — at launch (below) or mid-session with `grip_load_tools {categories:['motion', …]}` (or `'all'`), and drop them again with `grip_load_tools {unload:['motion']}` (`'all'` resets to core; `core`/`meta` can't be unloaded, and tools that are also in core stay). Each change refreshes the tool list via `tools/list_changed` (applies next turn; clients that ignore the notification can still use `run_script`). Not available to restricted scopes without `run_script` (e.g. `GRIP_TOOLS=read`):
+By default an agent only sees the `core` scope (38 everyday tools, `create_tree` and `replace_text` among them) plus the 13 `meta` tools, not all 164 — this keeps per-turn schema weight small. Widen the scope per agent — at launch (below) or mid-session with `grip_load_tools {categories:['motion', …]}` (or `'all'`), and drop them again with `grip_load_tools {unload:['motion']}` (`'all'` resets to core; `core`/`meta` can't be unloaded, and tools that are also in core stay). Each change refreshes the tool list via `tools/list_changed` (applies next turn; clients that ignore the notification can still use `run_script`). Not available to restricted scopes without `run_script` (e.g. `GRIP_TOOLS=read`):
 
 - **stdio:** set env `GRIP_TOOLS=core,motion` on the agent process (delivered to the daemon as an IPC control frame, alongside `GRIP_FILE`).
 - **HTTP:** pass `?tools=core,motion` on the `/mcp` URL.

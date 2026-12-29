@@ -19,6 +19,8 @@ import { runFront } from './front.js';
 import { startTempSweep } from './written-files.js';
 import { isUpdateCli, runUpdateCli } from './update-cli.js';
 import { isPairCli, runPairCli } from './pair-cli.js';
+import { isUsageCli, runUsageCli } from './usage-cli.js';
+import { startUsage } from './usage.js';
 import { isFigmaTokenCli, runFigmaTokenCli } from './figma-token-cli.js';
 import { isForeignCli, runForeignCli } from './foreign-cli.js';   // phase 2B
 import { PairingStore } from './pairing.js';
@@ -76,6 +78,8 @@ const IS_DAEMON = process.argv.includes('--daemon');
 const IS_UPDATE_CLI = !IS_DAEMON && isUpdateCli(process.argv);
 // `pair` configures plugin pairing through files only (pair-cli.ts): same rules as `update`.
 const IS_PAIR_CLI = !IS_DAEMON && isPairCli(process.argv);
+// `usage` is the user's switch for the optional usage figures: same rules.
+const IS_USAGE_CLI = !IS_DAEMON && isUsageCli(process.argv);
 // `figma-token` adds, checks or removes the user's own Figma token: same rules, and nothing it prints is mirrored to the log.
 const IS_FIGMA_TOKEN_CLI = !IS_DAEMON && isFigmaTokenCli(process.argv);
 // >>> phase 2B: `remove-foreign [--yes]` (foreign-cli.ts): same rules, never starts a daemon
@@ -90,7 +94,7 @@ const MAX_LIFETIME_MS = 6 * 60 * 60 * 1000;
 // Mirror stderr to ~/.grip-bridge.log (or GRIP_LOG_PATH) so forensics
 // survive across crashes. Done in-process — no bash wrap, no PATH issue.
 // Goes to both real stderr (so MCP clients can read it) AND the file.
-if (!IS_UPDATE_CLI && !IS_PAIR_CLI && !IS_FOREIGN_CLI && !IS_FIGMA_TOKEN_CLI) (() => {
+if (!IS_UPDATE_CLI && !IS_PAIR_CLI && !IS_FOREIGN_CLI && !IS_FIGMA_TOKEN_CLI && !IS_USAGE_CLI) (() => {
   try {
     const path = IDENTITY.logPath;
     // The log holds the full code of every run_script and file names: owner-only, and
@@ -278,6 +282,7 @@ async function runDaemon(bridge: PluginBridge) {
   if (foreignGuard) { setForeignGuard(foreignGuard); wireForeignToBridge(bridge, foreignGuard); foreignGuard.start(); }
   // <<< phase 2B
   startUpdateChecks();
+  startUsage();
   startTempSweep();
   setRestartHook(() => { void restartDaemon(ipc, http, bridge); }, isManagedInstall());
   // The update click: announce, wait until nothing runs, install, restart. With the front holding direct agents'
@@ -539,6 +544,9 @@ async function main() {
   }
   if (IS_PAIR_CLI) {
     process.exit(await runPairCli(process.argv));
+  }
+  if (IS_USAGE_CLI) {
+    process.exit(await runUsageCli(process.argv));
   }
   if (IS_FIGMA_TOKEN_CLI) {
     process.exit(await runFigmaTokenCli(process.argv));

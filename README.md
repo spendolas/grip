@@ -232,7 +232,7 @@ CHANGELOG.md      what changed in each release (also the release notes)
 ```
 
 - **[`CLAUDE.md`](./CLAUDE.md)** — architecture (canonical).
-- **[`TOOLS.md`](./TOOLS.md)** — the 163-tool surface (canonical).
+- **[`TOOLS.md`](./TOOLS.md)** — the 164-tool surface (canonical).
 
 ## What Figma does not allow
 

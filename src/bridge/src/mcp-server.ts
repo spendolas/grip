@@ -22,6 +22,7 @@ import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
 import { uploadFiles, type UploadArgs } from './upload-files.js';
+import { CONSENT_TEXT, NOTE_MAX, cleanNote, countCall, currentReport, noteQuestion, sendNote, turnOff, turnOn, usageAvailable, usageCommand, usageOn } from './usage.js';
 import { hasToken, tokenSupported, NOT_SET_UP } from './figma-token.js';
 import { readComments, type CommentArgs } from './figma-comments.js';
 import { searchLibrary, type LibraryArgs } from './figma-library.js';
@@ -337,7 +338,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
     const scope = resolveToolScope(session.toolScopeSpec);
     const token = hasToken();
     return {
-      tools: TOOLS.filter((t) => toolInScope(t.name, scope) && !tokenToolHidden(t.name, token)).map((t) => ({
+      tools: TOOLS.filter((t) => toolInScope(t.name, scope) && !tokenToolHidden(t.name, token) && !usageHidden(t.name)).map((t) => ({
         name: t.name,
         description: t.description,
         inputSchema: toolInputSchema(t.name),
@@ -445,6 +446,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
     const isErr = (res as any)?.isError;
     const text = (res as any)?.content?.[0]?.text ?? '';
     const size = typeof text === 'string' ? text.length : 0;
+    if (TOOLS.some((t) => t.name === name)) countCall(name, ms, !!isErr, isErr ? String(text) : '', () => safePluginInfos(bridge).map((p) => p.pluginVersion ?? ''));
     process.stderr.write(
       `[grip] « ${sid} ${name} ${ms}ms ${isErr ? 'ERR ' + String(text).slice(0, 100) : size + 'B'}` +
         `${ctx.queuedMs ? ` queuedMs=${ctx.queuedMs}` : ''}\n`,
@@ -473,7 +475,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
 
   async function handleCall(name: string, args: Record<string, unknown>): Promise<any> {
     const def = TOOLS.find((t) => t.name === name);
-    if (!def || (tokenToolHidden(name, false) && !tokenSupported())) return errorResult(`Unknown tool: ${name}`);
+    if (!def || usageHidden(name) || (tokenToolHidden(name, false) && !tokenSupported())) return errorResult(`Unknown tool: ${name}`);
     if (tokenToolHidden(name, hasToken())) return errorResult(`figma_token_missing: ${NOT_SET_UP()}`);
 
     // Per-call file: on_file {file, tool, args}, or a `file` argument on the tools in FILE_ARG_TOOLS.
@@ -745,7 +747,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
       if (!token && a.categories?.includes('figma_api')) return errorResult(tokenSupported() ? `figma_token_missing: ${NOT_SET_UP()}` : 'unknown category: figma_api');
       const r = mergeToolScope(session.toolScopeSpec, a.categories ?? [], a.unload ?? []);
       if (!r.ok) return errorResult(r.error);
-      r.added = r.added.filter((n) => !tokenToolHidden(n, token));
+      r.added = r.added.filter((n) => !tokenToolHidden(n, token) && !usageHidden(n));
       session.toolScopeSpec = r.spec;
       if (r.added.length || r.removed.length) {
         setTimeout(() => {
@@ -799,7 +801,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         });
       }
       if (wanted) {
-        const d = tokenToolHidden(wanted, false) && !tokenSupported() ? null : toolDetail(wanted);
+        const d = usageHidden(wanted) || (tokenToolHidden(wanted, false) && !tokenSupported()) ? null : toolDetail(wanted);
         if (d && tokenToolHidden(wanted, hasToken())) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', tool: wanted, category: d.category, note: NOT_SET_UP() });
         if (!d) return okResult({ scope: session.toolScopeSpec ?? 'core (default)', error: `no such tool: ${wanted}` });
         return okResult({ scope: session.toolScopeSpec ?? 'core (default)', ...d, inScope: toolInScope(wanted, scope) });
@@ -808,7 +810,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
         scope: session.toolScopeSpec ?? 'core (default)',
         howToChange:
           "Call grip_load_tools {categories:[...]} to load a category into this session. Or set the launch scope: env GRIP_TOOLS=core,<category> (stdio) / ?tools=core,<category> (HTTP). run_script reaches any tool regardless. Call grip_capabilities {tool:'<name>'} for a tool's full detail.",
-        categories: toolCategorySummary(scope).filter((c) => c.name !== 'figma_api' || hasToken()),
+        categories: toolCategorySummary(scope, usageHidden).filter((c) => c.name !== 'figma_api' || hasToken()),
         ...(!hasToken() && tokenSupported() ? { figmaToken: NOT_SET_UP() } : {}),
       });
     }
@@ -851,6 +853,29 @@ export function createSession(bridge: PluginBridge): LiveSession {
       const u = checkWebUrl((parsed.data as { url?: unknown }).url, name);
       if (!u.ok) return errorResult(u.error);
     }
+    // Optional usage figures (usage.ts). Only the user's own answer switches them on or sends a note; an agent's app
+    // that cannot ask leaves only the terminal.
+    if (name === 'grip_usage') {
+      const { action, text } = parsed.data as { action: 'status' | 'offer' | 'stop' | 'note'; text?: string };
+      if (action === 'status') return okResult({ on: usageOn(), ...(usageOn() ? { wouldSend: currentReport() } : {}), howToStop: `${usageCommand()} --off, or grip_usage {action:'stop'}` });
+      if (action === 'stop') return okResult({ on: false, wasOn: turnOff(), note: 'Nothing is counted or sent any more. What was not sent yet is deleted.' });
+      if (action === 'offer') {
+        if (usageOn()) return okResult({ on: true, note: 'It is on already.' });
+        const a = await askUserToConfirm(server, CONSENT_TEXT, 300_000);
+        if (a === 'unsupported') return errorResult(`This app cannot show the user a question, so sharing stays off. If they want to share, they run this themselves in a terminal: ${usageCommand()} --on`);
+        if (a !== 'accept') return okResult({ on: false, note: 'The user did not agree. Nothing is counted or sent. Do not offer it again.' });
+        turnOn();
+        return okResult({ on: true, note: 'The user agreed. Counts go out about once a week.' });
+      }
+      const note = cleanNote(text ?? '');
+      if (!note) return errorResult('grip_usage note: `text` is empty.');
+      if (note.length > NOTE_MAX) return errorResult(`grip_usage note: at most ${NOTE_MAX} characters; this has ${note.length}.`);
+      const a = await askUserToConfirm(server, noteQuestion(note), 300_000);
+      if (a === 'unsupported') return errorResult('This app cannot show the user the text and ask, so Grip does not send it.');
+      if (a !== 'accept') return okResult({ status: 'not_sent', note: 'The user did not agree. Nothing was sent.' });
+      return okResult(await sendNote(note) ? { status: 'sent' } : { status: 'not_sent', note: 'The user agreed, but it could not be delivered. Grip does not try again by itself.' });
+    }
+
     // Comments through the user's own token, for a file that is open with the plugin (figma-comments.ts).
     if (name === 'figma_comments') {
       try { return okResult(await readComments(parsed.data as CommentArgs, await bridge.resolveFile(session))); }
@@ -1068,13 +1093,13 @@ function updateSummary(s: UpdateState | null = getUpdateState(), plugins: Plugin
 // Ask the person (not the agent) to confirm an install, through MCP elicitation
 // (a form-less confirm). 'unsupported' = this client cannot ask; anything but an
 // explicit accept (decline, cancel, timeout after 60s, error) counts as a decline.
-async function askUserToConfirm(server: Server, message: string): Promise<'accept' | 'decline' | 'unsupported'> {
+async function askUserToConfirm(server: Server, message: string, maxMs = 60_000): Promise<'accept' | 'decline' | 'unsupported'> {
   const caps = server.getClientCapabilities()?.elicitation;
   if (!caps) return 'unsupported';
   const requestedSchema = { type: 'object' as const, properties: {} };
-  // 60s at most (GRIP_ELICIT_TIMEOUT_MS can only lower it; tests).
+  // 60s at most unless there is a text to read (GRIP_ELICIT_TIMEOUT_MS can only lower it; tests).
   const t = Number(process.env.GRIP_ELICIT_TIMEOUT_MS);
-  const timeout = Number.isFinite(t) && t > 0 ? Math.min(t, 60_000) : 60_000;
+  const timeout = Number.isFinite(t) && t > 0 ? Math.min(t, maxMs) : maxMs;
   try {
     let res;
     if (caps.form) {
@@ -1087,7 +1112,7 @@ async function askUserToConfirm(server: Server, message: string): Promise<'accep
     }
     return res.action === 'accept' ? 'accept' : 'decline';
   } catch (err) {
-    process.stderr.write(`[grip] update confirmation failed, treating as declined: ${(err as Error).message}\n`);
+    process.stderr.write(`[grip] confirmation failed, treating as declined: ${(err as Error).message}\n`);
     return 'decline';
   }
 }
@@ -1142,6 +1167,7 @@ function okResult(data: unknown) {
   };
 }
 
+const usageHidden = (name: string): boolean => name === 'grip_usage' && !usageAvailable();
 const tokenTools = () => ({ ready: hasToken(), notSetUp: tokenSupported() ? NOT_SET_UP() : null });
 
 function errorResult(message: string) {

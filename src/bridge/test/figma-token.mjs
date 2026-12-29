@@ -205,7 +205,7 @@ const LIST = { comments: [
   };
   asked.length = 0; reply = () => answer(200, LIST);
   const on = await agent('all');
-  assert.strictEqual((await on.names()).length, TOOLS.length); assert.ok((await on.names()).includes('figma_comments'));
+  assert.strictEqual((await on.names()).length, TOOLS.length - 1, 'all but grip_usage, which has no address'); assert.ok((await on.names()).includes('figma_comments'));
   assert.ok(!(await (await agent(null)).names()).includes('figma_comments'), 'only when the group is loaded');
   const got = await on.call('figma_comments', {}); assert.ok(!got.isError, got.text); assert.strictEqual(got.json.threads.length, 3); assert.strictEqual(got.json.file, 'File');
   assert.ok(!(await on.call('figma_comments', { file: KEY })).isError);
@@ -220,7 +220,7 @@ const LIST = { comments: [
   assert.ok(!existsSync(T.tokenPath()) && !existsSync(join(home, 'figma-api.json')));
   asked.length = 0;
   const off = await agent('all');
-  assert.strictEqual((await off.names()).length, TOOLS.length - TOOL_CATEGORIES.figma_api.length); assert.ok(!(await off.names()).includes('figma_comments'));
+  assert.strictEqual((await off.names()).length, TOOLS.length - TOOL_CATEGORIES.figma_api.length - 1); assert.ok(!(await off.names()).includes('figma_comments'));
   assert.ok(!/figma_api|figma-token/.test((await agent(null)).instructions), 'no mention at the start of a session');
   assert.ok(!/figma.?token|figma_api/i.test((await off.call('grip_health')).text));
   const caps = (await off.call('grip_capabilities')).json;

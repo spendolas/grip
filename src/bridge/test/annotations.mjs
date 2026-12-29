@@ -36,7 +36,7 @@ const EXPECTED = {
     flatten_nodes boolean_operation outline_stroke set_vector_network transform_group
     animation_style manual_keyframe_track set_timeline_duration table_op timer set_slide_transition slides_canvas
     dev_resource set_annotation annotation_category measurement set_reactions set_file_thumbnail
-    client_storage set_plugin_data set_shared_plugin_data trigger_undo set_buzz_asset_type`),
+    client_storage set_plugin_data set_shared_plugin_data trigger_undo set_buzz_asset_type grip_usage`),
 };
 const HINTS = { read: { readOnlyHint: true, destructiveHint: false }, add: { readOnlyHint: false, destructiveHint: false }, destroy: { readOnlyHint: false, destructiveHint: true } };
 
@@ -67,7 +67,7 @@ await live.server.connect(st);
 const client = new Client({ name: 't', version: '0' }, { capabilities: {} });
 await client.connect(ct);
 const listed = (await client.listTools()).tools;
-assert.strictEqual(listed.length, TOOLS.length - TOOL_CATEGORIES.figma_api.length, 'the token tools are hidden: no token here');
+assert.strictEqual(listed.length, TOOLS.length - TOOL_CATEGORIES.figma_api.length - 1, 'the token tools and grip_usage are hidden: no token, no address');
 for (const t of listed) assert.deepStrictEqual(t.annotations, HINTS[kind.get(t.name)], t.name);
 console.log(`annotations.mjs OK (${listed.length} tools)`);
 process.exit(0);
