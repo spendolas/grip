@@ -23,6 +23,7 @@ const PENDING_GRACE_MS = Number(process.env.GRIP_HTTP_PENDING_MS ?? 60_000);   /
 // A session that holds a file binding is kept much longer: the binding lives only in memory, so reaping an
 // idle-but-bound session made the agent's next call 404, re-initialize, and then fail with ambiguous_active_file.
 const BOUND_IDLE_MS = Number(process.env.GRIP_HTTP_BOUND_IDLE_MS ?? 4 * 3600_000);
+const STOP_MS = 10_000;                                                         // the longest stop() waits for answers to leave
 const SWEEP_MS = Number(process.env.GRIP_HTTP_SWEEP_MS ?? 60_000);             // how often the reaper runs
 
 // What sits behind one HTTP session: a session in this process (the daemon), or a link to the bridge (the
@@ -31,6 +32,7 @@ export interface Endpoint {
   bound(): boolean;                                   // has a file binding worth keeping while idle
   connect(transport: StreamableHTTPServerTransport): Promise<void>;
   destroy(): void;
+  stop?(): void;                                      // answer what waits, now and from here on (the front only)
   received?(): number;                                // how much the client has sent (the front only)
   carry?(): Promise<{ launch: Launch; bound: boolean; link: Carried } | null>;   // for a newer front; null = busy
 }
@@ -100,6 +102,7 @@ export class HttpServer {
   // Set while and after our sessions move to another process: requests that still reach us are passed on to it.
   // Resolves false if the move failed and we carry on ourselves.
   private moved: Promise<boolean> | null = null;
+  private stopping = false;
   private passing = 0;
   private answering = 0;        // requests being read or answered (event streams aside)
 
@@ -174,6 +177,15 @@ export class HttpServer {
     }
   }
 
+  // Before exiting for good: accept no new connections, have every waiting call answered, and any that still comes in
+  // on an open connection, and give the answers time to leave.
+  async stop(): Promise<void> {
+    NetServer.prototype.close.call(this.server);
+    this.stopping = true;
+    for (const e of [...this.sessions.values(), ...this.pending]) e.live.stop?.();
+    for (const t = Date.now(); this.answering && Date.now() - t < STOP_MS;) await new Promise((r) => setTimeout(r, 50));
+  }
+
   // Go on with a session another process started. The client keeps its session id and does not initialize again,
   // which the SDK has no public way to express, so its two state fields are set directly (test/front-handover.mjs).
   async adopt(s: CarriedSession): Promise<void> {
@@ -232,6 +244,7 @@ export class HttpServer {
       entry.lastActivity = Date.now();
       return entry.transport.handleRequest(req, res);
     }
+    if (this.stopping) { res.writeHead(503, { 'content-type': 'text/plain' }).end('grip is not running\n'); return; }
     // Bound what an unauthenticated client can make the daemon hold: every initialize
     // creates a LiveSession, and nothing here can tell a real agent from a loop.
     if (this.sessions.size >= MAX_HTTP_SESSIONS || this.pending.size >= MAX_HTTP_PENDING) {

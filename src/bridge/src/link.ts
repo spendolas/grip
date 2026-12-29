@@ -57,6 +57,7 @@ export class BridgeLink {
   private connectedBefore = false;
   private replays = 0;
   private ended = false;
+  private stopped = false;                                   // this process is about to exit (stop)
   private confirms = false;                                  // this daemon confirms each request it receives
   private inflight = new Map<string | number, Tracked>();
   private unconfirmed = new Map<string | number, NodeJS.Timeout>();
@@ -97,7 +98,8 @@ export class BridgeLink {
     this.lines++;
     const h = this.parse(line);
     if (!h.isRequest) { this.sock?.write(line + '\n'); return; }   // a reply to the daemon: only that daemon wants it
-    if (this.holding || !this.sock) this.held.push(h);
+    if (this.stopped) { this.held.push(h); this.failHeld(); }
+    else if (this.holding || !this.sock) this.held.push(h);
     else this.send(h);
   }
 
@@ -129,6 +131,17 @@ export class BridgeLink {
     this.unconfirmed.clear();
     if (this.holdTimer) clearTimeout(this.holdTimer);
     try { this.sock?.end(); } catch {}
+  }
+
+  // This process is about to exit: answer everything that waits, and everything that still comes in.
+  stop(): void {
+    if (this.ended) return;
+    const sock = this.sock;                                  // still connected to a bridge that takes no new connections
+    this.stopped = true;
+    this.dropped('grip has not been reachable for a long while and this connection is closing', 'leader_dropped');
+    this.failHeld();
+    this.end();
+    sock?.destroy();
   }
 
   // No daemon came: what was never sent is safe to retry.

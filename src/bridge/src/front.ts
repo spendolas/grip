@@ -41,6 +41,7 @@ export function frontSessions(ipcPath: string): EndpointFactory {
         })();
       },
       destroy: () => link.end(),
+      stop: () => link.stop(),
       received: () => link.received,
       carry: async () => { const l = await link.carry(); return l && { launch: { tools, file }, bound: chose, link: l }; },
     };
@@ -183,5 +184,6 @@ export async function runFront(port: number, ipcPath: string, pidFile: string, t
     }
   }
   process.stderr.write('[grip] front: no bridge for a long while, exiting\n');
+  await http.stop();
   http.close();
 }
