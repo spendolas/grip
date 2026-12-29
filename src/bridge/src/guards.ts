@@ -7,7 +7,8 @@
 // Policy (GRIP_ALLOW_ANY_PATH=1 switches the location rules off, GRIP_ALLOWED_DIRS=dir1:dir2 allows more directories):
 //  - reads: only inside the home directory or the temp directory (and GRIP_ALLOWED_DIRS), never through a hidden file
 //    or directory (~/.ssh, ~/.zshrc, ~/.config ...) or ~/Library; a regular file of at most 64 MB whose first bytes
-//    are a PNG, JPEG, GIF or WebP;
+//    are a PNG, JPEG, GIF or WebP, or an .svg file of at most 1 MB. upload_image_from_path then proves the whole file
+//    (real-image.ts, safe-svg.ts) before anything from it leaves the bridge;
 //  - writes (exports): any normal folder, on any drive, cloud folders inside ~/Library and /tmp included. Never a
 //    hidden or system folder, or the rest of ~/Library (checkWriteLocation). The extension must match the export
 //    format, and an existing file is only replaced with overwrite:true. Every file is listed (written-files.ts);
@@ -15,9 +16,10 @@
 import { lstat, realpath, stat, open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
+import { SVG_MAX_BYTES } from './safe-svg.js';
 import { delimiter, dirname, isAbsolute, join, resolve, sep, basename, posix, win32 } from 'node:path';
 
-const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 
 export type PathCheck = { ok: true; path: string } | { ok: false; error: string };
 
@@ -110,7 +112,7 @@ export function writeRefusal(p: string, c: WriteCtx): string | null {
     const parts = below(root);
     if (!parts) continue;
     if (home && parts.length) {
-      const top = fold(parts[0]!), second = fold(parts[1] ?? '');
+      const top = fold(parts[0]!), second = (parts[1] ?? '').toLowerCase();
       if (top === (c.platform === 'linux' ? 'Library' : 'library')) {
         // Dropbox, Google Drive, OneDrive ... live in CloudStorage/<name>, iCloud Drive in its own folder
         const cloud = (second === 'cloudstorage' && parts.length > 3) || (second === 'mobile documents' && fold(parts[2] ?? '') === 'com~apple~clouddocs' && parts.length > 3);
@@ -161,19 +163,25 @@ async function checkWriteLocation(raw: string): Promise<PathCheck> {
   return why ? no(why) : { ok: true, path: real };
 }
 
-// upload_image_from_path
-export async function checkImageRead(raw: string): Promise<PathCheck & { bytes?: Buffer }> {
+// importImage in run_script
+export const checkImageRead = (raw: string) => readForFigma(raw, MAX_IMAGE_BYTES, false);
+
+// upload_image_from_path (which then proves the whole file, upload-files.ts). `path` in the answer is the real file.
+export async function readForFigma(raw: string, room: number, svgToo: boolean): Promise<PathCheck & { bytes?: Buffer }> {
   const loc = await checkReadLocation(raw);
   if (!loc.ok) return loc;
+  const svg = svgToo && /\.svg$/i.test(loc.path);
+  const limit = svg ? SVG_MAX_BYTES : MAX_IMAGE_BYTES;
   try {
     const st = await stat(loc.path);
     if (!st.isFile()) return { ok: false, error: `${raw} is not a regular file.` };
-    if (st.size > MAX_IMAGE_BYTES) return { ok: false, error: `${raw} is ${Math.round(st.size / 1048576)} MB, over the ${MAX_IMAGE_BYTES / 1048576} MB image limit.` };
+    if (st.size > limit) return { ok: false, error: `${raw} is ${(st.size / 1048576).toFixed(1)} MB, over the ${limit / 1048576} MB ${svg ? 'SVG' : 'image'} limit.` };
+    if (st.size > room) return { ok: false, error: 'not started: the files before it already fill this call; send it in another call.' };
     const fh = await open(loc.path, 'r');
     try {
       const head = Buffer.alloc(12);
       await fh.read(head, 0, 12, 0);
-      if (!looksLikeImage(head)) return { ok: false, error: `${raw} is not a PNG, JPEG, GIF or WebP image, so it was not read.` };
+      if (!svg && !looksLikeImage(head)) return { ok: false, error: `${raw} is not a PNG, JPEG, GIF or WebP image${svgToo ? ', or an .svg file' : ''}, so it was not read.` };
       const all = Buffer.alloc(st.size);
       let off = 0;
       while (off < st.size) {

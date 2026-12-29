@@ -855,8 +855,15 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'upload_image_from_path',
-    description: 'Bridge reads an image from a local filesystem path and registers it. Bypasses MCP stdio truncation entirely. Reads only home and temp folders (not ~/Library). Returns imageHash for an IMAGE fill (create_node props or run_script); fetch and createImageAsync(url) are blocked in the plugin.',
-    schema: z.object({ path: z.string() }),
+    description: "Put image and SVG files from this computer into Figma. `path` for one file, or `paths` for up to 50 in one call. A PNG, JPEG, GIF or WebP gives an imageHash for an IMAGE fill (create_node props or run_script); an .svg becomes a layer (parentId, x, y place them side by side). Reads only home and temp folders (not ~/Library). Every file is checked to be a real image or a safe SVG first, and each one is reported. fetch and createImageAsync(url) are blocked in the plugin.",
+    detail: "One file: {path} returns {imageHash, width, height, bytesLength}, or {nodeId, name, width, height} for an .svg. Many: {paths:[...], parentId?, x?, y?} returns {done, failed, files:[{path, ...the same fields, or error}]} in the order given; a file that fails does not stop the others. Limits per call: 50 files, 64 MB of images, 4 MB of SVG (1 MB per SVG), and no new file is started after about 40 seconds. Files past a limit say 'not started': send those again in another call. All SVG layers of one call are one undo step, on the current page unless parentId is given, in a row from x, y (default 0, 0) with 40 px between them, named after their files. SVGs are strict: well-formed XML with an <svg> root in the SVG namespace, in UTF-8, without scripts, event handlers, entities, foreignObject or references outside the file (pictures inside it must be data: URIs of real images); comments, metadata and animation are left out. Error text never quotes a file's content.",
+    schema: z.object({
+      path: z.string().optional(),
+      paths: z.array(z.string()).min(1).max(50).optional(),
+      parentId: z.string().optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+    }).refine((a) => (a.path === undefined) !== (a.paths === undefined), { message: 'pass either path or paths' }),
   },
   {
     name: 'upload_image_begin',
@@ -2028,8 +2035,13 @@ function baseInputSchema(name: string): Record<string, unknown> {
     case 'upload_image_from_path':
       return {
         type: 'object',
-        properties: { path: { type: 'string', description: 'Absolute or cwd-relative path' } },
-        required: ['path'],
+        properties: {
+          path: { type: 'string', description: 'One file, absolute path' },
+          paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 50, description: 'Many files, instead of path' },
+          parentId: { type: 'string', description: 'SVG layers go in here (default: the current page)' },
+          x: { type: 'number' },
+          y: { type: 'number' },
+        },
         additionalProperties: false,
       };
     case 'upload_image_begin':

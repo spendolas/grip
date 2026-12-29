@@ -21,6 +21,7 @@ import { copyBetweenFiles, type CopyArgs } from './copy.js';
 import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
+import { uploadFiles, type UploadArgs } from './upload-files.js';
 import { writeForAgent, tempExportPath, listWritten, cleanWritten } from './written-files.js';
 import { BRIDGE_VERSION } from './types.js';
 import {
@@ -841,18 +842,8 @@ export function createSession(bridge: PluginBridge): LiveSession {
       if (!u.ok) return errorResult(u.error);
     }
     if (name === 'upload_image_from_path') {
-      const a = parsed.data as { path: string };
-      // Path policy + image-only + size cap (guards.ts): this tool must not be a way to read
-      // an arbitrary file on an agent's say-so.
-      const checked = await checkImageRead(a.path);
-      if (!checked.ok) return errorResult(checked.error);
-      const base64 = checked.bytes!.toString('base64');
-      try {
-        const result = await bridge.request('upload_image', { base64 }, session);
-        return okResult(result);
-      } catch (err) {
-        return errorResult((err as Error).message);
-      }
+      try { return await uploadFiles(parsed.data as UploadArgs, (method, params) => bridge.request(method, params, session), () => bridge.resolveFile(session)); }
+      catch (err) { return errorResult((err as Error).message); }
     }
 
     // Export defaults to disk. A raster/video export returns base64 in `data`;

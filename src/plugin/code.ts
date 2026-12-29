@@ -58,6 +58,7 @@ type ToolMethod =
   | 'flatten_nodes'
   | 'boolean_operation'
   | 'create_node_from_svg'
+  | 'create_svg_layers'
   | 'notify'
   | 'toast'
   | 'toast_cancel'
@@ -2321,6 +2322,31 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       if (typeof params.x === 'number') node.x = params.x;
       if (typeof params.y === 'number') node.y = params.y;
       return { id: node.id, name: node.name, type: node.type };
+    }
+    // Many SVGs in one undo step (upload_image_from_path). One that Figma cannot read does not stop the others.
+    case 'create_svg_layers': {
+      const items = params.items as Array<{ svg: string; name: string }>;
+      const parent = params.parentId ? await getNode(params.parentId) : figma.currentPage;
+      if (!hasChildren(parent)) throw new Error(`Parent ${params.parentId} cannot contain children`);
+      let x = typeof params.x === 'number' ? params.x : 0;
+      const y = typeof params.y === 'number' ? params.y : 0;
+      const pause = createYieldClock(200), started = Date.now(), layers: unknown[] = [];
+      for (const { svg, name } of items) {
+        await pause();
+        if (Date.now() - started > 45_000) { layers.push({ notStarted: true }); continue; }
+        let node: FrameNode | undefined;
+        try {
+          node = figma.createNodeFromSvg(svg);
+          parent.appendChild(node);
+          node.name = name; node.x = x; node.y = y;
+          x += node.width + 40;
+          layers.push({ nodeId: node.id, width: node.width, height: node.height });
+        } catch (e) {
+          if (node && !node.removed) node.remove();
+          layers.push({ error: String((e as Error)?.message ?? e) });
+        }
+      }
+      return { layers };
     }
     case 'notify': {
       const message = String(params.message ?? '');

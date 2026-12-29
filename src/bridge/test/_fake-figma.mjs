@@ -60,6 +60,7 @@ export function fakeFigma({ editorType = 'figma' } = {}) {
     ui: { postMessage() {}, onmessage: null }, showUI() {}, on() {}, loadAllPagesAsync: async () => {}, loadFontAsync: async () => {}, commitUndo() {},
     getNodeByIdAsync: async (id) => byId.get(id) ?? null, getStyleByIdAsync: async () => null,
     createFrame: make('FRAME'), createRectangle: make('RECTANGLE'), createText: make('TEXT'), createEllipse: make('ELLIPSE'), createComponent: make('COMPONENT'), createLine: make('LINE'),
+    createNodeFromSvg: (svg) => { if (svg.includes('id="figma-says-no"')) throw new Error('in createNodeFromSvg: failed'); const n = make('FRAME')(); n.width = 24; n.height = 24; n.svg = svg; return n; },
     variables: { getLocalVariableCollectionsAsync: async () => [], getLocalVariablesAsync: async () => [] },
     clientStorage: { getAsync: async () => undefined, setAsync: async () => {} },
   };
