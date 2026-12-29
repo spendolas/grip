@@ -106,7 +106,7 @@ export const RECIPES: Recipe[] = [
     hint: 'Look first at what the file already has: get_components, get_styles, get_variables. Then create_tree {spec, parentId?} builds the nested layers with auto-layout in one call and one undo step; create_node {type: INSTANCE, componentId} places a component; set_node_property adjusts single layers.' },
   { id: 'check', words: ['check work', 'check result', 'check design', 'check', 'verify', 'review', 'look right', 'looks right', 'see result', 'proofread'],
     tools: ['snapshot', 'get_node', 'export_node'],
-    hint: 'Check facts by reading: snapshot {nodeId, where, groupBy} or get_node {detail}. When the task is finished, one export_node {nodeId, format:PNG, path} of the finished frame shows how it looks.' },
+    hint: 'Check facts by reading: snapshot {nodeId, where, groupBy} or get_node {detail}. When the task is finished, one export_node {nodeId, format:PNG, preview:true} of the finished frame shows how it looks.' },
   { id: 'rename', words: ['rename', 'rename layer', 'layer name', 'naming'],
     tools: ['map_nodes', 'set_node_property', 'search_nodes'],
     hint: "map_nodes {query, rename:{find, replace, regex?}} renames many layers in one call; set_node_property {nodeId, property:'name', value} renames one; search_nodes finds layers by name." },

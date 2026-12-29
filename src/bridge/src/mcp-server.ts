@@ -22,6 +22,7 @@ import { callContext, QUEUED_NOTE_MS, type CallContext } from './ws-server.js';
 import type { McpSession } from './types.js';
 import { checkImageRead, checkExportWrite, checkWebUrl } from './guards.js';
 import { exportMany } from './export-files.js';
+import { exportPreview, newPictures } from './preview.js';
 import { uploadFiles, type UploadArgs } from './upload-files.js';
 import { CONSENT_TEXT, NOTE_MAX, cleanNote, countCall, currentReport, noteQuestion, sendNote, turnOff, turnOn, usageAvailable, usageCommand, usageOn } from './usage.js';
 import { hasToken, repliesAllowed, tokenSupported, NOT_SET_UP, REPLIES_OFF } from './figma-token.js';
@@ -263,6 +264,7 @@ function otherSessions(self: McpSession): McpSession[] {
 export function createSession(bridge: PluginBridge): LiveSession {
   wireBridgeEvents(bridge);
 
+  const pictures = newPictures();     // what export_node {preview:true} has shown this agent
   const session: McpSession = {
     id: uuid(),
     activeFileId: null,
@@ -922,6 +924,14 @@ export function createSession(bridge: PluginBridge): LiveSession {
         } catch (err) { return errorResult((err as Error).message); }
       }
       if (!d.nodeId) return errorResult('export_node: pass nodeId, or nodeIds for several layers.');
+      if (d.preview || d.previewSize) {
+        try {
+          const { fileId } = await bridge.resolveFile(session);
+          const { info, picture } = await exportPreview(d, fileId, (method, params) => bridge.request(method, params, session), pictures);
+          const res = okResult(info);
+          return picture ? { content: [...res.content, { type: 'image' as const, ...picture }] } : res;
+        } catch (err) { return errorResult((err as Error).message); }
+      }
       const fmt = String(d.format ?? '');
       const isText = fmt === 'SVG' || fmt === 'CSS' || fmt === 'JSON';
       const isVideo = fmt === 'MP4' || fmt === 'GIF' || fmt === 'WEBM';

@@ -38,7 +38,8 @@ Grip drives the open Figma file through a plugin. Figma runs plugin code on ONE 
 | List pages | `list_pages` | `read` |
 | Audit a page or subtree | `get_audit` | |
 | Read annotations; read or draw measurements | `get_annotations`, `measurement {op:'list'}` / `{op:'add'}` | `devmode` |
-| See a layer, or export it | `export_node` | |
+| See a layer | `export_node {nodeId, format:'PNG', preview:true}`, once, at the end | |
+| Export a layer | `export_node` | |
 | Export several layers, or save the original images in them | `export_node {nodeIds:[...], path:'<folder>'}`, with `originals:true` for the images; up to 20 files per call | |
 
 Exact parameter names matter: `target` for `set_active_file`, `code` for `run_script`, `nodeId` (not `node_id`), `parentId` for `move_node`. Numbers and booleans are not strings.
@@ -66,7 +67,7 @@ These are defaults. If the user asks for something else, such as a quick sketch 
 
 ## Look once, at the end
 
-When the whole task is finished and it changed how something looks, export the finished frame once with `export_node {nodeId, format:'PNG'}` and look at the picture before you say it is done. Check for clipped text, overlaps, wrong fonts and leftover placeholders. One look per task, not one per change: along the way, check facts by reading. **Leave out `path`**: Grip writes a temp file and returns where it is. Pass a `path` only when the user wants to keep the file. Any normal folder works: the project folder, Dropbox and other cloud folders, another drive, `/tmp`. Hidden and system folders are refused. If a folder is refused, choose another one or leave out `path`; do not work around it with a script.
+When the whole task is finished and it changed how something looks, export the finished frame once with `export_node {nodeId, format:'PNG', preview:true}` and look at the picture in the answer before you say it is done. It is about 500 px; add `previewSize` (up to 1500) when small text matters. If no picture comes with the answer, Read the file at `path`. "Unchanged" means it looks the same as the last time you saw it. Check for clipped text, overlaps, wrong fonts and leftover placeholders. One look per task, not one per change: along the way, check facts by reading. **Leave out `path`**: Grip writes a temp file and returns where it is. Pass a `path` only when the user wants to keep the file. Any normal folder works: the project folder, Dropbox and other cloud folders, another drive, `/tmp`. Hidden and system folders are refused. If a folder is refused, choose another one or leave out `path`; do not work around it with a script.
 
 Grip keeps a list of the files it wrote. When the user asks what is there, or to tidy up, use `grip_update {action:'files'}`, show them the list, and only after their yes `grip_update {action:'clean_files', paths:[...]}`: it moves files to the Trash, and leaves alone what was changed since. Files Grip put in its own temp folder go by themselves after 5 days.
 

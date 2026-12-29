@@ -37,6 +37,7 @@ async function readLayers(ask: Ask, params: Record<string, unknown>): Promise<an
 export async function exportMany(d: Record<string, any>, ask: Ask): Promise<Record<string, unknown>> {
   const { nodeIds, nodeId, originals, path: folder, overwrite, inline, format, ...render } = d;
   if (nodeIds && nodeId) throw new Error('export_node: pass nodeId or nodeIds, not both.');
+  if (d.preview || d.previewSize) throw new Error('export_node: preview shows one layer; use nodeId.');
   if (inline) throw new Error('export_node: several files are always written to disk; leave out `inline`.');
   if (!originals && VIDEO.includes(format)) throw new Error('export_node: one video per call; use nodeId.');
   const ids: string[] = [...new Set<string>(nodeIds ?? [nodeId])], started = Date.now();
