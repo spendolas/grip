@@ -600,7 +600,7 @@ export const TOOLS: ToolDef[] = [
     description:
       "Export a node. Formats: SVG, PNG, JPG, PDF, CSS, JSON, video MP4/GIF/WEBM. Constraint SCALE/WIDTH/HEIGHT. Raster/video are WRITTEN TO DISK and return {path, format, bytes, width?, height?}. Pass `path` for a location, else a temp file is used (kept 5 days); Read it only if you need pixels. SVG/CSS/JSON return inline. `inline:true` forces base64 (not for video). Video rules and more: grip_capabilities {tool:'export_node'}.",
     detail:
-      'Raster (PNG/JPG/PDF) and video (MP4/GIF/WEBM) default to disk — no base64 crosses MCP unless you set inline:true (raster only). This is deliberate: inline image base64 in tool_results is re-cached every turn of a resumed session and once bloated a resumed agent session to 39MB. Video works only on an ANIMATED top-level frame (uses Figma Motion) and takes fps / quality (MP4/WEBM) / loopCount (GIF); a large video may exceed the 8MB WS response cap — raise GRIP_RESPONSE_CAP_BYTES if so. File safety: `path` must be inside the home or temp directory, must not pass through a hidden entry (~/.ssh, ~/.zshrc) or ~/Library, must end in the format\'s extension, and an existing file is only replaced with overwrite:true (the bridge owner can widen the folders with GRIP_ALLOWED_DIRS).',
+      'Raster (PNG/JPG/PDF) and video (MP4/GIF/WEBM) default to disk — no base64 crosses MCP unless you set inline:true (raster only). This is deliberate: inline image base64 in tool_results is re-cached every turn of a resumed session and once bloated a resumed agent session to 39MB. Video works only on an ANIMATED top-level frame (uses Figma Motion) and takes fps / quality (MP4/WEBM) / loopCount (GIF); a large video may exceed the 8MB WS response cap — raise GRIP_RESPONSE_CAP_BYTES if so. File safety: `path` can be in any normal folder on any drive, cloud folders (Dropbox, Google Drive, OneDrive, iCloud Drive) and /tmp included. Refused: hidden files and folders (~/.ssh), system folders, the rest of ~/Library, network addresses. It must end in the format\'s extension, and an existing file is only replaced with overwrite:true. Files in a cloud folder upload and may be shared, so use one only when the user named it. Every file is listed: grip_update {action:\'files\'}. Without `path` the file is temporary and deleted after 5 days.',
     schema: z.object({
       nodeId: z.string(),
       format: z.enum(['SVG', 'PNG', 'JPG', 'PDF', 'CSS', 'JSON', 'MP4', 'GIF', 'WEBM']),
@@ -1738,7 +1738,7 @@ function baseInputSchema(name: string): Record<string, unknown> {
         properties: {
           nodeId: { type: 'string' },
           format: { type: 'string', enum: ['SVG', 'PNG', 'JPG', 'PDF', 'CSS', 'JSON', 'MP4', 'GIF', 'WEBM'] },
-          path: { type: 'string', description: 'Absolute file path; bridge writes bytes to disk, returns {path,format,bytes}. Required for PNG/JPG/PDF and all video formats.' },
+          path: { type: 'string', description: 'Absolute file path in any normal folder (Dropbox and /tmp too; not hidden or system folders). Leave out for a temporary file.' },
           overwrite: { type: 'boolean', description: 'Replace an existing file at path (default: refuse).' },
           scale: { type: 'number' },
           fps: { type: 'number', description: 'Video only (MP4/GIF/WEBM).' },

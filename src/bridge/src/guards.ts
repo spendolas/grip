@@ -4,17 +4,18 @@
 // An agent can be steered by text inside a Figma document it reads, so these tools must not be
 // a way to read a secret, overwrite a dotfile or fetch a loopback address.
 //
-// Policy (set GRIP_ALLOW_ANY_PATH=1 to switch the path rules off, GRIP_ALLOWED_DIRS=dir1:dir2
-// to allow more directories):
-//  - only inside the home directory or the temp directory (and GRIP_ALLOWED_DIRS);
-//  - never through a hidden file or directory (~/.ssh, ~/.zshrc, ~/.config ...) or ~/Library;
-//  - symlinks are resolved first, so a link cannot lead out;
-//  - reads: a regular file of at most 64 MB whose first bytes are a PNG, JPEG, GIF or WebP;
-//  - writes: the extension must match the export format, and an existing file is only
-//    replaced with overwrite:true.
+// Policy (GRIP_ALLOW_ANY_PATH=1 switches the location rules off, GRIP_ALLOWED_DIRS=dir1:dir2 allows more directories):
+//  - reads: only inside the home directory or the temp directory (and GRIP_ALLOWED_DIRS), never through a hidden file
+//    or directory (~/.ssh, ~/.zshrc, ~/.config ...) or ~/Library; a regular file of at most 64 MB whose first bytes
+//    are a PNG, JPEG, GIF or WebP;
+//  - writes (exports): any normal folder, on any drive, cloud folders inside ~/Library and /tmp included. Never a
+//    hidden or system folder, or the rest of ~/Library (checkWriteLocation). The extension must match the export
+//    format, and an existing file is only replaced with overwrite:true. Every file is listed (written-files.ts);
+//  - symlinks are resolved first, so a link cannot lead around the rules.
 import { lstat, realpath, stat, open } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve, sep, basename } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve, sep, basename, posix, win32 } from 'node:path';
 
 const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 
@@ -52,7 +53,8 @@ async function resolveThroughSymlinks(p: string): Promise<string> {
   }
 }
 
-async function checkLocation(raw: string, verb: 'read' | 'write'): Promise<PathCheck> {
+async function checkReadLocation(raw: string): Promise<PathCheck> {
+  const verb = 'read';
   if (typeof raw !== 'string' || raw === '' || raw.includes('\0')) return { ok: false, error: `${verb}: empty or invalid path` };
   const lexical = expand(raw);
   const real = await resolveThroughSymlinks(lexical);
@@ -71,9 +73,97 @@ async function checkLocation(raw: string, verb: 'read' | 'write'): Promise<PathC
   return { ok: true, path: real };
 }
 
+// Where exports may go. Pure, so the rules of every system are tested on every system (test/write-folders.mjs). `p` is an
+// absolute path with every link resolved. null = allowed, otherwise why not. Names are compared without case where the
+// file system ignores it.
+export interface WriteCtx {
+  platform: NodeJS.Platform;
+  home: string;
+  temps: string[];                       // the temp directory, /tmp
+  allowed: string[];                     // GRIP_ALLOWED_DIRS
+  env: NodeJS.ProcessEnv;
+  systemDisk?: (root: string) => boolean;   // macOS: does this other drive hold a system?
+}
+const SYSTEM_DIRS: Record<string, string[]> = {
+  darwin: ['system', 'library', 'applications', 'bin', 'sbin', 'usr', 'etc', 'var', 'private', 'opt', 'dev', 'cores', 'net', 'network'],
+  linux: ['bin', 'sbin', 'usr', 'lib', 'lib32', 'lib64', 'libx32', 'etc', 'var', 'boot', 'dev', 'proc', 'sys', 'run', 'root', 'opt', 'snap', 'nix', 'net', 'lost+found'],
+  win32: ['windows', 'windows.old', 'program files', 'program files (x86)', 'programdata', 'recovery', 'boot', 'perflogs', 'msocache', 'system volume information', '$recycle.bin', '$winreagent', '$sysreset'],
+};
+export function writeRefusal(p: string, c: WriteCtx): string | null {
+  const path = c.platform === 'win32' ? win32 : posix;
+  const fold = c.platform === 'linux' ? (s: string) => s : (s: string) => s.toLowerCase();
+  // the parts of p below root, or null if p is not inside it
+  const below = (root: string): string[] | null => {
+    const full = path.resolve(root), r = fold(full), q = fold(p);
+    return q === r || q.startsWith(r.endsWith(path.sep) ? r : r + path.sep) ? p.slice(full.length).split(path.sep).filter(Boolean) : null;
+  };
+  const hidden = (parts: string[]) => {
+    const h = parts.find((x) => x.startsWith('.'));
+    return h ? `it goes through the hidden entry "${h}" (hidden files and folders such as ~/.ssh are off limits)` : null;
+  };
+  if (c.platform === 'win32' && p.slice(2).includes(':')) return 'it is not a normal file';       // x.txt:y.png is a hidden part of x.txt
+  // The closest of these roots decides, so a temp directory inside a blocked folder (Windows: AppData) still works.
+  const roots = [
+    { root: c.home, home: true }, ...[...c.temps, ...c.allowed].map((root) => ({ root, home: false })),
+  ].filter((r) => r.root).sort((a, b) => path.resolve(b.root).length - path.resolve(a.root).length);
+  for (const { root, home } of roots) {
+    const parts = below(root);
+    if (!parts) continue;
+    if (home && parts.length) {
+      const top = fold(parts[0]!), second = fold(parts[1] ?? '');
+      if (top === (c.platform === 'linux' ? 'Library' : 'library')) {
+        // Dropbox, Google Drive, OneDrive ... live in CloudStorage/<name>, iCloud Drive in its own folder
+        const cloud = (second === 'cloudstorage' && parts.length > 3) || (second === 'mobile documents' && fold(parts[2] ?? '') === 'com~apple~clouddocs' && parts.length > 3);
+        if (!cloud) return '~/Library is off limits, apart from the cloud folders in it (Dropbox, iCloud Drive ...)';
+      }
+      if (c.platform === 'win32' && top === 'appdata') return 'AppData is a hidden system folder';
+    }
+    return hidden(parts);
+  }
+  // Anywhere else: another drive, a shared folder, a folder at the top of the disk.
+  let rest: string[];
+  let systemNames = SYSTEM_DIRS[c.platform] ?? SYSTEM_DIRS.linux!;
+  if (c.platform === 'win32') {
+    const m = /^([a-z]:)?[\\/]/i.exec(p);
+    if (!m) return 'it is not a normal folder';
+    // a mapped drive letter resolves to its network address; one given as such is refused in checkWriteLocation
+    rest = p.slice(p.startsWith('\\\\') ? 2 : m[0].length).split(/[\\/]/).filter(Boolean);
+    systemNames = [...systemNames, ...[c.env.SystemRoot, c.env.ProgramData, c.env.ProgramFiles, c.env['ProgramFiles(x86)']].filter(Boolean).map((d) => fold(win32.basename(d!)))];
+  } else rest = p.split('/').filter(Boolean);
+  if (c.platform === 'darwin' && fold(rest[0] ?? '') === 'volumes') {
+    const vol = '/' + rest.slice(0, 2).join('/');
+    rest = rest.slice(2);
+    if (!rest.length) return 'it is not inside a folder or drive';
+    if (!c.systemDisk?.(vol)) systemNames = [];                    // a normal drive may have a folder called Library
+  }
+  if (c.platform === 'linux' && rest[0] === 'run' && rest[1] === 'media') rest = rest.slice(3);        // USB drives
+  if (systemNames.includes(fold(rest[0] ?? ''))) return `"${rest[0]}" is a system folder`;
+  // another user's Library or AppData, on this disk or another
+  if (fold(rest[0] ?? '') === 'users' && ['library', 'appdata'].includes(fold(rest[2] ?? ''))) return `"${rest[2]}" is a system folder`;
+  return hidden(rest);
+}
+
+async function checkWriteLocation(raw: string): Promise<PathCheck> {
+  if (typeof raw !== 'string' || raw === '' || raw.includes('\0')) return { ok: false, error: 'write: empty or invalid path' };
+  const lexical = expand(raw);
+  if (process.env.GRIP_ALLOW_ANY_PATH === '1') return { ok: true, path: await resolveThroughSymlinks(lexical) };
+  const no = (why: string): PathCheck => ({ ok: false, error: `Refusing to write ${raw}: ${why}. Choose a normal folder, or leave out \`path\` for a temporary file.` });
+  // Before anything touches it: only looking at a network address already sends the user's login to that computer.
+  if (process.platform === 'win32' && /^[\\/]{2}/.test(lexical)) return no('network addresses are refused; use the drive letter of the share');
+  if (process.platform !== 'win32' && /^\/(?:net|network)(?:\/|$)/i.test(lexical)) return no('network addresses are refused; use the connected drive');
+  const real = await resolveThroughSymlinks(lexical);
+  const why = writeRefusal(real, {
+    platform: process.platform, env: process.env, systemDisk: (root) => existsSync(join(root, 'System', 'Library')),
+    home: await realOrSelf(homedir()),
+    temps: await Promise.all([tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp'])].map(realOrSelf)),
+    allowed: await Promise.all((process.env.GRIP_ALLOWED_DIRS ?? '').split(delimiter).filter(Boolean).map(expand).map(realOrSelf)),
+  });
+  return why ? no(why) : { ok: true, path: real };
+}
+
 // upload_image_from_path
 export async function checkImageRead(raw: string): Promise<PathCheck & { bytes?: Buffer }> {
-  const loc = await checkLocation(raw, 'read');
+  const loc = await checkReadLocation(raw);
   if (!loc.ok) return loc;
   try {
     const st = await stat(loc.path);
@@ -113,7 +203,7 @@ const EXT_OK: Record<string, string[]> = {
 
 // export_node with an explicit path
 export async function checkExportWrite(raw: string, format: string, overwrite: boolean): Promise<PathCheck> {
-  const loc = await checkLocation(raw, 'write');
+  const loc = await checkWriteLocation(raw);
   if (!loc.ok) return loc;
   const exts = EXT_OK[format] ?? [format.toLowerCase()];
   const ext = basename(loc.path).includes('.') ? basename(loc.path).split('.').pop()!.toLowerCase() : '';

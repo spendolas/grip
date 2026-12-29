@@ -179,8 +179,8 @@ bridge.close();
   assert.match((await w(join(home, '.zshrc'), 'JSON')).error, /hidden/, 'dotfile target');
   assert.match((await w(join(home, '.ssh', 'authorized_keys.svg'), 'SVG')).error, /hidden/, 'dot directory target');
   assert.match((await w(join(home, 'Library', 'a.png'), 'PNG')).error, /Library/);
-  assert.match((await w('/etc/x.png', 'PNG')).error, /outside the home/);
-  assert.match((await w(join(home, 'etclink', 'x.png'), 'PNG')).error, /outside the home/, 'a symlinked directory cannot lead out');
+  assert.match((await w(join(outside, 'x.png'), 'PNG')).error, /system folder/);
+  assert.match((await w(join(home, 'etclink', 'x.png'), 'PNG')).error, /system folder/, 'a symlinked directory cannot lead to a system folder');
   assert.match((await w(join(home, 'Pictures', 'a.png'), 'PNG')).error, /already exists/, 'existing files are not replaced silently');
   assert.ok((await w(join(home, 'Pictures', 'a.png'), 'PNG', true)).ok, 'overwrite:true replaces');
   const shared = resolve('/opt/shared');   // native form: on Windows it has a drive letter and backslashes
