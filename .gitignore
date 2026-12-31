@@ -13,6 +13,7 @@ node_modules/
 /figma-plugin/ui.html
 /figma-plugin/manifest.json
 src/bridge/dist/
+src/bridge/dist-with-token-*/
 /dist/
 
 # Local tooling state

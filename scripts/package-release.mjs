@@ -196,6 +196,15 @@ export function readLockstepVersions(root) {
   };
 }
 
+// Features that use a Figma token are off in every release (src/bridge/src/token-features.ts), and the bundle has to say so
+// itself: whatever the source says, this file is what people run.
+export function checkTokenFeaturesOff(bundleText, name = 'grip-bridge.mjs') {
+  const said = [...bundleText.matchAll(/\bTOKEN_FEATURES\d*\s*=(?!=)\s*([^;,\n]+)/g)].map((m) => m[1].trim());
+  if (said.length !== 1 || said[0] !== 'false') {
+    throw new PackageError(`${name}: the features that use a Figma token must be off in a release (found TOKEN_FEATURES = ${said.join(', ') || 'nothing'})`);
+  }
+}
+
 export function checkLockstep(root) {
   const v = readLockstepVersions(root);
   const distinct = new Set(Object.values(v));
@@ -321,6 +330,7 @@ export function packageRelease({ root, out }) {
       throw new PackageError(`${label} does not contain version ${version}; run \`npm run build\` and commit the result`);
     }
   }
+  checkTokenFeaturesOff(src.bridge.toString('utf8'));
 
   const zip = buildZip([
     { name: 'grip/bridge/grip-bridge.mjs', data: src.bridge, mode: 0o755 },

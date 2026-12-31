@@ -15,7 +15,7 @@ process.env.GRIP_REQUEST_TIMEOUT_MS = '2000';
 const { PluginBridge } = await import('../dist/ws-server.js');
 const { createSession } = await import('../dist/mcp-server.js');
 const { toolMayChangeDocument } = await import('../dist/methods.js');
-const { TOOLS, toolInScope, resolveToolScope, toolDetail } = await import('../dist/tools.js');
+const { TOOLS, TOOL_CATEGORIES, toolInScope, resolveToolScope, toolDetail } = await import('../dist/tools.js');
 const { readFileSync } = await import('node:fs');
 const { nodeIdFromUrl, rewriteImages, planDefinitions, planComponents, collectInstances } = await import('../dist/copy.js');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
@@ -383,8 +383,9 @@ assert.strictEqual(toolMayChangeDocument('copy_between_files', { from: 'a', to: 
   assert.ok(d.description.includes('grip_capabilities'));
   const claude = readFileSync(new URL('../../../CLAUDE.md', import.meta.url), 'utf8');
   assert.ok(claude.includes('copy_between_files') && claude.includes('copy.ts'), 'CLAUDE.md describes it');
-  assert.ok(md.startsWith('# Grip MCP Tools\n\n' + TOOLS.length + ' tools.'), 'TOOLS.md tool count is current');
-  assert.ok(claude.includes(TOOLS.length + ' tools. Per-tool reference'), 'CLAUDE.md tool count is current');
+  const usable = TOOLS.length - TOOL_CATEGORIES.figma_api.length - 1;   // the token tools and grip_usage are switched off
+  assert.ok(md.startsWith('# Grip MCP Tools\n\n' + usable + ' tools.'), 'TOOLS.md tool count is current');
+  assert.ok(claude.includes(`${TOOLS.length} tools in \`TOOLS\`, ${usable} available`), 'CLAUDE.md tool count is current');
 }
 
 for (const p of [A, B]) p.ws.close();

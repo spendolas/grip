@@ -1,5 +1,7 @@
 // The user's own Figma access token (optional), and the one guarded path to Figma's REST API.
 //
+// Switched off in this version: see token-features.ts. What follows describes it when it is on.
+//
 // Grip needs no token. If the user adds one with `figma-token` (figma-token-cli.ts), a few extra tools appear.
 // Rules this file keeps, each with a test in test/figma-token.mjs:
 //   - The token lives in its own 0600 file under GRIP_HOME and is read for each request; it is never cached,
@@ -14,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { FLAVOUR } from './flavour.gen.js';
 import { IDENTITY, liveIdentity } from './identity.js';
+import { TOKEN_FEATURES } from './token-features.js';
 import { BRIDGE_VERSION } from './types.js';
 
 const API = 'https://api.figma.com';
@@ -33,8 +36,9 @@ export function tokenCommand(): string {
   return `${node} ${IDENTITY.homeLabel}/grip-bridge.mjs figma-token`;
 }
 
-// Locked builds have no token support at all.
-export const tokenSupported = (locked: boolean = FLAVOUR.lockOverrides): boolean => !locked;
+// Off in this version (token-features.ts), and never in a locked build.
+export const tokenSupported = (locked: boolean = FLAVOUR.lockOverrides): boolean => TOKEN_FEATURES && !locked;
+export const NOT_AVAILABLE = "Grip's features that use a Figma token (comments, library search) are not available yet. No token was read or saved.";
 
 interface TokenFile { token: string; addedAt: string; replies?: boolean }
 export interface LastResult { at: string; ok: boolean; code?: string }
@@ -74,7 +78,7 @@ export const tokenAddedAt = (): string | null => readToken()?.addedAt ?? null;
 
 // `replies` belongs to this one token: adding another the ordinary way switches replies off again.
 export function saveToken(token: string, replies = false): void {
-  if (!tokenSupported()) throw new Error('This build of Grip has no Figma token support.');
+  if (!tokenSupported()) throw new Error(NOT_AVAILABLE);
   if (!looksLikeToken(token)) throw new Error('That does not look like a Figma token.');   // never repeats what was typed
   writePrivate(tokenPath(), { token, addedAt: new Date().toISOString(), ...(replies ? { replies } : {}) } satisfies TokenFile);
 }
@@ -210,6 +214,7 @@ export async function postReply(fileKey: string, threadId: string, message: stri
 
 // The one way out. Only askFigma and postReply call it.
 async function send(kind: string, path: string, opts: AskOptions, body?: object): Promise<any> {
+  if (!tokenSupported()) throw new FigmaApiError('figma_token_missing', NOT_AVAILABLE);
   const token = opts.token ?? readToken()?.token;
   if (!token) throw new FigmaApiError('figma_token_missing', NOT_SET_UP());
   const query = opts.query ? `?${new URLSearchParams(opts.query)}` : '';

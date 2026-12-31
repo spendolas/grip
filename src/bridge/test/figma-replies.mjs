@@ -14,12 +14,13 @@ globalThis.fetch = async (url, init) => { asked.push({ url: String(url), init })
 const answer = (status, body, headers = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
 const posts = () => asked.filter((a) => a.init.method !== 'GET');
 
-const T = await import('../dist/figma-token.js');
-const { runFigmaTokenCli } = await import('../dist/figma-token-cli.js');
-const { replyQuestion } = await import('../dist/figma-comments.js');
+const { load } = await import('./_with-token.mjs');
+const T = await load('figma-token.js');
+const { runFigmaTokenCli } = await load('figma-token-cli.js');
+const { replyQuestion } = await load('figma-comments.js');
 const { WebSocket } = await import('ws');
-const { PluginBridge } = await import('../dist/ws-server.js');
-const { createSession } = await import('../dist/mcp-server.js');
+const { PluginBridge } = await load('ws-server.js');
+const { createSession } = await load('mcp-server.js');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { ElicitRequestSchema } = await import('@modelcontextprotocol/sdk/types.js');

@@ -6,7 +6,7 @@
 // an agent's log). Works through files under GRIP_HOME only and never starts a daemon.
 import { execFile } from 'node:child_process';
 import {
-  FigmaApiError, LIMITS_TEXT, askFigma, hasToken, looksLikeToken, readState, removeToken, repliesAllowed, saveToken, stopReplies, tokenAddedAt, tokenCommand, tokenSupported, updateState,
+  FigmaApiError, LIMITS_TEXT, NOT_AVAILABLE, askFigma, hasToken, looksLikeToken, readState, removeToken, repliesAllowed, saveToken, stopReplies, tokenAddedAt, tokenCommand, tokenSupported, updateState,
 } from './figma-token.js';
 import { probeLibrary } from './figma-library.js';
 
@@ -36,7 +36,11 @@ const DAY = 86_400_000;
 
 export async function runFigmaTokenCli(argv: string[], io: TokenIo = terminalIo()): Promise<number> {
   const rest = argv.slice(3);
-  if (!tokenSupported()) { io.out('This build of Grip has no Figma token support.'); return 1; }
+  if (!tokenSupported()) {
+    if (rest.length === 1 && rest[0] === '--remove') { io.out(removeToken() ? 'Removed. The token itself still works until you revoke it: Figma, Settings, Security, Personal access tokens.' : 'No token was stored.'); return 0; }
+    io.out(NOT_AVAILABLE);
+    return 1;
+  }
   if (rest.length === 2 && (rest[0] === '--add-library' || rest[0] === '--remove-library')) return library(rest[0] === '--add-library', rest[1]!, io);
   const unknown = rest.filter((a) => !['--status', '--remove', '--dialog', '--allow-replies', '--no-replies'].includes(a));
   if (unknown.length || rest.length > 1) {

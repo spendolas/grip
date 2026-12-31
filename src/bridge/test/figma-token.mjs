@@ -6,7 +6,6 @@ import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const home = mkdtempSync(join(tmpdir(), 'grip-figma-token-'));
 process.env.GRIP_TEST = '1';
@@ -26,13 +25,14 @@ let reply = () => { throw new Error('no reply prepared'); };
 globalThis.fetch = async (url, init) => { asked.push({ url: String(url), init }); return reply(String(url), init); };
 const answer = (status, body, headers = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
 
-const T = await import('../dist/figma-token.js');
-const { runFigmaTokenCli, readHidden, addToken, askMacBox, boxScript, BOX_TEXT } = await import('../dist/figma-token-cli.js');
-const { shapeComments, readComments } = await import('../dist/figma-comments.js');
+const { load, distWithToken } = await import('./_with-token.mjs');
+const T = await load('figma-token.js');
+const { runFigmaTokenCli, readHidden, addToken, askMacBox, boxScript, BOX_TEXT } = await load('figma-token-cli.js');
+const { shapeComments, readComments } = await load('figma-comments.js');
 const { WebSocket } = await import('ws');
-const { PluginBridge } = await import('../dist/ws-server.js');
-const { createSession } = await import('../dist/mcp-server.js');
-const { TOOLS, TOOL_CATEGORIES } = await import('../dist/tools.js');
+const { PluginBridge } = await load('ws-server.js');
+const { createSession } = await load('mcp-server.js');
+const { TOOLS, TOOL_CATEGORIES } = await load('tools.js');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const timer = setTimeout(() => { realErr('figma-token.mjs: timed out\n'); process.exit(1); }, 60_000);
@@ -242,8 +242,8 @@ const LIST = { comments: [
 // ---- 8. locked builds have none of this
 assert.strictEqual(T.tokenSupported(true), false);
 
-// ---- 9. the built command in a real terminal: what is on screen, in the log and in the process list
-const dir = fileURLToPath(new URL('.', import.meta.url)), bundle = join(dir, '../../../bridge/grip-bridge.mjs');
+// ---- 9. the command in a real terminal: what is on screen, in the log and in the process list
+const bundle = join(distWithToken, 'index.js');
 if (!win && existsSync(bundle) && spawnSync('python3', ['-c', 'import pty']).status === 0) {
   const h2 = join(home, 'term'); mkdirSync(h2);
   const stub = join(h2, 'stub.mjs');

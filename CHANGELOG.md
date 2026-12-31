@@ -18,16 +18,11 @@ Newest first. Each `## <version>` heading is the exact version number; the GitHu
 - Any normal folder works: your project, Dropbox and other cloud folders, another drive, `/tmp`. Hidden and system folders stay closed.
 - Grip keeps a list of the files it writes for your agent, and moves them to the Trash when you ask. Files changed since, and files that were there before Grip, are left alone. Exports without a chosen place are deleted after 5 days.
 
-**Optional: your own Figma token.** Grip still needs none, and without one it never contacts Figma's servers itself. With one:
-
-- Your agent can read the comments on the open file.
-- It can find published components and styles in the libraries that file uses, and put them into it.
-- On a Mac you can paste the token into a system password box, which your agent can open for you.
-- Replying to comments is a separate step with a separate token. You see the exact text each time, and it is posted only on your yes.
-
 **Also**
 
 - A call no longer hangs when the bridge is gone for good. Your agent gets an answer that says whether the change may already have been made.
+- **Security update.** Two of the components Grip is built on are updated. One of them had a hole through which something running on the same computer could fill up Grip's memory.
+- Listing the library items a page uses no longer crawls when the Figma tab is in the background.
 - Brush strokes work: your agent can load Figma's stretch and scatter brushes. Before, loading them always failed.
 - The Grip skill has new advice on exports, uploads, slides and the list of written files.
 

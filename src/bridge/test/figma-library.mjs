@@ -16,11 +16,12 @@ globalThis.fetch = async (url) => {
   const a = answers[path] ?? { status: 404, body: { status: 404, error: true } };
   return new Response(JSON.stringify(a.body), { status: a.status ?? 200, headers: a.headers ?? {} });
 };
-const T = await import('../dist/figma-token.js');
-const L = await import('../dist/figma-library.js');
-const { matchNeed } = await import('../dist/intent.js');
-const { resolveToolScope } = await import('../dist/tools.js');
-const { runFigmaTokenCli, parseLibraryLink } = await import('../dist/figma-token-cli.js');
+const { load } = await import('./_with-token.mjs');
+const T = await load('figma-token.js');
+const L = await load('figma-library.js');
+const { matchNeed } = await load('intent.js');
+const { resolveToolScope } = await load('tools.js');
+const { runFigmaTokenCli, parseLibraryLink } = await load('figma-token-cli.js');
 const { fakeFigma } = await import('./_fake-figma.mjs');
 const k = (s) => createHash('sha1').update(s).digest('hex');
 const LIB = 'LibraryAAAAAAAAAAAAAAA', LIB2 = 'LibraryBBBBBBBBBBBBBBB', LINKED = 'LibraryCCCCCCCCCCCCCCC';
@@ -38,7 +39,7 @@ const libA = {
 const publish = (file, l) => ({ [`/v1/files/${file}/components`]: ok('components', l.components), [`/v1/files/${file}/component_sets`]: ok('component_sets', l.sets ?? []), [`/v1/files/${file}/styles`]: ok('styles', l.styles ?? []) });
 const lookup = (kind, key, file) => ({ [`/v1/${kind}/${key}`]: { body: { status: 200, error: false, meta: { key, file_key: file } } } });
 const page = (o = {}) => ({ remoteComponents: [], remoteStyles: [], variableLibraries: {}, nextCursor: null, ...o });
-const deps = (pages) => { const calls = []; return { calls, fileName: 'Design', usage: async (p) => { calls.push(p); return typeof pages === 'function' ? pages(p) : pages; } }; };
+const deps = (pages) => { const calls = []; return { calls, fileName: 'Design', id: 'f|p', usage: async ({ timeBudgetMs, ...p }) => { assert.ok(timeBudgetMs <= 5000, 'the plugin is asked for one short part at a time'); calls.push(p); return typeof pages === 'function' ? pages(p) : pages; } }; };
 const reset = () => { asked.length = 0; L.forgetLibraries(); };
 
 // ---- 1. the main path: from one variant in the file to the whole library, no link needed
@@ -132,6 +133,50 @@ const reset = () => { asked.length = 0; L.forgetLibraries(); };
   const t = JSON.parse(readFileSync(T.tokenPath(), 'utf8')).token; assert.ok(!JSON.stringify(T.readState()).includes(t));
 }
 
+// ---- 6b. a big file: read in short parts, answered with what is known, and continued by the next search
+{
+  const T0 = Date.now, one = (n) => page({ remoteComponents: [{ key: k(LIB + n), name: n }], nextCursor: 'c' });
+  let ahead = 0; Date.now = () => T0() + ahead;
+  try {
+    reset(); answers = { ...publish(LIB, libA), ...lookup('components', k(LIB + '1:1'), LIB) };
+    let part = 0;
+    const d = deps(() => { ahead += 5000; return ++part < 5 ? one('1:1') : page({ remoteComponents: [{ key: k(LIB + '3:1'), name: 'Avatar' }] }); });
+    const first = await L.searchLibrary({ query: 'button' }, d);
+    assert.deepStrictEqual(d.calls, [{ scope: 'page' }, { cursor: 'c' }], 'ten seconds of reading, no more'); assert.strictEqual(first.found, 3);
+    assert.ok(first.gaps.some((g) => /not read to the end.*next search goes on/.test(g)));
+    await L.searchLibrary({ query: 'button' }, d); assert.deepStrictEqual(d.calls.slice(2), [{ cursor: 'c' }, { cursor: 'c' }], 'goes on, does not start again');
+    const third = await L.searchLibrary({ query: 'button' }, d); assert.strictEqual(d.calls.length, 5); assert.ok(!third.gaps.some((g) => /not read to the end/.test(g)));
+    await L.searchLibrary({ query: 'button' }, d); assert.strictEqual(d.calls.length, 5, 'read to the end: not read again');
+    await L.searchLibrary({ query: 'button' }, { ...d, id: 'f|other page' }); assert.strictEqual(d.calls.length, 6, 'another page or file is read for itself');
+    await L.searchLibrary({ query: 'button', refresh: true }, d); assert.deepStrictEqual(d.calls[6], { scope: 'page' }, 'refresh reads again');
+    ahead += 601_000; await L.searchLibrary({ query: 'button' }, d); assert.strictEqual(d.calls.length, 8, 'after ten minutes too');
+    // the plugin was reloaded and does not know the place any more
+    reset(); let n = 0;
+    const lost = deps((p) => { ahead += 5000; if (p.cursor) { n++; throw new Error("get_library_usage: cursor 'c' expired or unknown"); } return one('1:1'); });
+    await L.searchLibrary({ query: 'button' }, lost); await L.searchLibrary({ query: 'button' }, lost); assert.ok(n >= 1); assert.strictEqual(lost.calls.filter((c) => c.scope).length >= 2, true);
+    reset(); await assert.rejects(L.searchLibrary({ query: 'a' }, deps(() => { throw new Error('plugin_disconnected: gone'); })), /plugin_disconnected/);
+  } finally { Date.now = T0; }
+}
+// ---- 6c. nothing may keep a search waiting: neither a tab in the background nor a slow Figma. Real timers, made a hundred times faster.
+{
+  const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, (ms ?? 0) / 100, ...a);
+  const never = new Promise(() => {}), t0 = Date.now(), quick = globalThis.fetch;
+  try {
+    reset(); answers = {};
+    const r = await L.searchLibrary({ query: 'button' }, { fileName: 'x', id: 'bg', usage: () => never });
+    assert.ok(r.gaps.some((g) => /tab is probably in the background.*bring it to the front/.test(g))); assert.ok(!r.gaps.some((g) => /uses no library/.test(g)), 'it does not claim that there is nothing');
+    // the lists of the second library do not come: the first is answered, and the request is not sent twice
+    reset(); answers = { ...publish(LIB, libA), ...lookup('components', k(LIB + '1:1'), LIB), ...lookup('components', k('b'), LIB2), ...publish(LIB2, { components: [comp(LIB2, '1:1', 'Button two')] }) };
+    let open; const gate = new Promise((res) => { open = res; });
+    globalThis.fetch = async (u, i) => { if (String(u).includes(`/files/${LIB2}/`)) { asked.push('slow'); await gate; return quick(u, i); } return quick(u, i); };
+    const two = deps(page({ remoteComponents: [{ key: k(LIB + '1:1'), name: 'a' }, { key: k('b'), name: 'b' }] }));
+    const s1 = await L.searchLibrary({ query: 'button' }, two); assert.strictEqual(s1.found, 3); assert.match(s1.gaps[0], /slow right now.*Call again/);
+    const s2 = L.searchLibrary({ query: 'button' }, two); await new Promise((res) => real(res, 20)); open();
+    assert.strictEqual((await s2).found, 4); assert.strictEqual(asked.filter((x) => x === 'slow').length, 3, 'the lists on their way are used, not asked for again');
+  } finally { globalThis.setTimeout = real; globalThis.fetch = quick; }
+  assert.ok(Date.now() - t0 < 5000);
+}
+
 // ---- 7. ranking, and the ordinary answer without a token
 assert.ok(L.rank({ name: 'Button' }, 'button') > L.rank({ name: 'Button group' }, 'button') && L.rank({ name: 'Button group' }, 'button') > L.rank({ name: 'Icon button' }, 'button'));
 assert.strictEqual(L.rank({ name: 'Button' }, 'button blue'), 0);
@@ -151,7 +196,7 @@ assert.strictEqual(L.rank({ name: 'Button' }, 'button blue'), 0);
   const usage = await f.call('get_library_usage', { scope: 'page' });
   assert.deepStrictEqual(JSON.parse(JSON.stringify(usage.remoteComponents)), [{ name: 'Style=Primary, Size=Large', key: k(LIB + '1:1'), setKey: k(LIB + '1:0'), setName: 'Button' }, { name: 'Avatar', key: k(LIB + '3:1') }]);
   reset(); answers = { ...publish(LIB, libA), ...lookup('component_sets', k(LIB + '1:0'), LIB) };   // the variant's own key is unknown to Figma here
-  const r = await L.searchLibrary({ query: 'button' }, { fileName: 'x', usage: (p) => f.call('get_library_usage', p) }); assert.strictEqual(r.found, 3);
+  const r = await L.searchLibrary({ query: 'button' }, { fileName: 'x', id: 'real', usage: (p) => f.call('get_library_usage', p) }); assert.strictEqual(r.found, 3);
 }
 rmSync(home, { recursive: true, force: true });
 console.log('figma-library: all checks passed');

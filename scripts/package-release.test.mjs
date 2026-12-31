@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { packageRelease, buildZip, crc32, checkLockstep, readLockstepVersions, readMinPluginVersion, readProtocolConstants, readPluginProtocolConstants, buildCompat, PackageError } from './package-release.mjs';
+import { packageRelease, buildZip, crc32, checkLockstep, readLockstepVersions, readMinPluginVersion, readProtocolConstants, readPluginProtocolConstants, buildCompat, checkTokenFeaturesOff, PackageError } from './package-release.mjs';
 import { REQUIRED_ASSETS, INSTALL_MARKER } from './release-gate.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,6 +53,15 @@ function readZip(buf) {
 test('crc32 known vector', () => {
   assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926);
   assert.equal(crc32(Buffer.alloc(0)), 0);
+});
+
+test('a release never carries the Figma token features switched on', () => {
+  const real = readFileSync(join(ROOT, 'bridge', 'grip-bridge.mjs'), 'utf8');
+  checkTokenFeaturesOff(real);
+  for (const bad of [real.replace('TOKEN_FEATURES = false', 'TOKEN_FEATURES = true'), real.replace('TOKEN_FEATURES = false', "TOKEN_FEATURES = process.env.X === '1'"), real.replace('TOKEN_FEATURES = false', 'OTHER = false'), real + '\nvar TOKEN_FEATURES2 = true;\n']) {
+    assert.notEqual(bad, real);
+    assert.throws(() => checkTokenFeaturesOff(bad), PackageError);
+  }
 });
 
 test('lockstep: the repo has one version in all four places', () => {
