@@ -10,7 +10,10 @@ import { FigmaApiError, askFigma, readState, tokenAddedAt, tokenCommand } from '
 export interface LibraryArgs { query: string; kind?: 'component' | 'style'; limit?: number; wholeFile?: boolean; refresh?: boolean }
 
 const HOUR = 3_600_000;
-const SCAN_STOP_MS = 25_000;
+const SCAN_STOP_MS = 10_000;    // reading the file, per search; the next search goes on from there
+const SCAN_PART_MS = 5_000;     // one part, so that the limit above can be kept
+const CALL_STOP_MS = 30_000;    // the whole search: many agents give up on a call at 60 seconds
+const WALK_KEEP_MS = 600_000;   // what was read of a file is good for ten minutes
 // Requests spent per call on "which library is this from": a few in all, fewer once they bring nothing new.
 const MAX_LOOKUPS = 8;
 const MAX_IDLE_LOOKUPS = 3;
@@ -23,15 +26,16 @@ interface Used { key: string; name: string; setKey?: string }
 
 const libraries = new Map<string, Library>();
 const sourceOf = new Map<string, { at: number; fileKey: string | null }>();   // item key -> its library, null = Figma would not say
+const loading = new Map<string, Promise<Library>>();   // still on its way, possibly for a search that gave up waiting
 let cacheFor: string | null = null;
 
 // A new or removed token starts from nothing: another account may see other libraries.
 function freshCache(now: number): void {
   const who = tokenAddedAt();
-  if (who !== cacheFor) { libraries.clear(); sourceOf.clear(); cacheFor = who; }
+  if (who !== cacheFor) { forgetLibraries(); cacheFor = who; }
   for (const m of [libraries, sourceOf] as Array<Map<string, { at: number }>>) for (const [k, v] of m) if (now - v.at > HOUR) m.delete(k);
 }
-export function forgetLibraries(): void { libraries.clear(); sourceOf.clear(); }
+export function forgetLibraries(): void { libraries.clear(); sourceOf.clear(); loading.clear(); walks.clear(); }
 
 const text = (v: unknown, max = 200): string => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() : '').slice(0, max);
 const isKey = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9]{10,128}$/.test(v);
@@ -59,9 +63,16 @@ export function shapeComponents(components: any[], sets: any[]): Item[] {
 export const shapeStyles = (styles: any[]): Item[] => styles.map((s) => some({ type: 'style' as const, name: text(s.name), key: s.key as string, description: text(s.description, 300), styleType: text(s.style_type, 20) }));
 
 // Always all three lists: knowing every key of a library is what saves asking about each item in the file.
-async function loadLibrary(fileKey: string, refresh: boolean): Promise<Library> {
+function loadLibrary(fileKey: string, refresh: boolean): Promise<Library> {
   const have = refresh ? undefined : libraries.get(fileKey);
-  if (have) return have;
+  if (have) return Promise.resolve(have);
+  const busy = loading.get(fileKey);
+  if (busy) return busy;
+  const p = fetchLibrary(fileKey).finally(() => { if (loading.get(fileKey) === p) loading.delete(fileKey); });
+  loading.set(fileKey, p);
+  return p;
+}
+async function fetchLibrary(fileKey: string): Promise<Library> {
   const [c, s, st] = await Promise.all((['components', 'component_sets', 'styles'] as const).map(async (what) => listOf(await askFigma(`/v1/files/${fileKey}/${what}`), what)));
   const lib: Library = { at: Date.now(), components: shapeComponents(c!, s!), styles: shapeStyles(st!), keys: new Set() };
   for (const i of [...lib.components, ...lib.styles]) { lib.keys.add(i.key); for (const v of i.variants ?? []) lib.keys.add(v.key); }
@@ -92,27 +103,36 @@ export function rank(item: Item, query: string): number {
 export interface LibraryDeps {
   usage(params: Record<string, unknown>): Promise<any>;   // the plugin's get_library_usage, for the open file
   fileName: string;
+  id: string;   // which file and page: what was read of one is never used for another
 }
+class TooLong extends Error {}
+const within = <T>(p: Promise<T>, end: number): Promise<T> => { p.catch(() => {}); let t: NodeJS.Timeout; return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new TooLong()), Math.max(0, end - Date.now())); })]).finally(() => clearTimeout(t)); };
 
-// Walks the paged report within a time budget. The current page first; the whole file only when asked or when the page has nothing.
-async function usedInFile(deps: LibraryDeps, wholeFile: boolean): Promise<{ components: Used[]; styles: Used[]; enabled: string[]; looked: string; complete: boolean }> {
+// Walks the paged report within a time budget, and goes on where the last call stopped. Page first; whole file when the page has nothing.
+interface Walk { components: Map<string, Used>; styles: Map<string, Used>; enabled: string[]; looked: string; complete: boolean; cursor?: string; at: number }
+const walks = new Map<string, Walk>();
+async function usedInFile(deps: LibraryDeps, wholeFile: boolean, refresh: boolean) {
   const stop = Date.now() + SCAN_STOP_MS;
+  let waiting = false;
   const run = async (scope: 'page' | 'document') => {
-    const components = new Map<string, Used>(), styles = new Map<string, Used>();
-    let enabled: string[] = [], cursor: string | undefined, complete = true;
-    for (;;) {
-      const r = await deps.usage(cursor ? { cursor } : { scope });
-      if (!cursor) enabled = Object.keys(r?.variableLibraries ?? {});
-      for (const c of r?.remoteComponents ?? []) if (isKey(c?.key)) components.set(c.key, { key: c.key, name: text(c.name), ...(isKey(c.setKey) ? { setKey: c.setKey } : {}) });
-      for (const s of r?.remoteStyles ?? []) if (isKey(s?.key)) styles.set(s.key, { key: s.key, name: text(s.name) });
-      cursor = typeof r?.nextCursor === 'string' ? r.nextCursor : undefined;
-      if (!cursor) break;
-      if (Date.now() > stop) { complete = false; break; }
+    const id = `${deps.id}|${scope}`;
+    let w = walks.get(id);
+    if (refresh || !w || Date.now() - w.at > WALK_KEEP_MS) w = { components: new Map(), styles: new Map(), enabled: [], looked: scope === 'page' ? 'the current page' : 'all pages', complete: false, at: Date.now() };
+    walks.set(id, w);
+    while (!w.complete && Date.now() < stop) {
+      let r: any;
+      try { r = await within(deps.usage({ ...(w.cursor ? { cursor: w.cursor } : { scope }), timeBudgetMs: SCAN_PART_MS }), stop + SCAN_PART_MS); }
+      catch (e) { if (e instanceof TooLong) { waiting = true; break; } if (w.cursor && /expired or unknown/.test((e as Error).message)) { w.cursor = undefined; continue; } throw e; }
+      if (!w.cursor) w.enabled = Object.keys(r?.variableLibraries ?? {});
+      for (const c of r?.remoteComponents ?? []) if (isKey(c?.key)) w.components.set(c.key, { key: c.key, name: text(c.name), ...(isKey(c.setKey) ? { setKey: c.setKey } : {}) });
+      for (const s of r?.remoteStyles ?? []) if (isKey(s?.key)) w.styles.set(s.key, { key: s.key, name: text(s.name) });
+      w.cursor = typeof r?.nextCursor === 'string' ? r.nextCursor : undefined;
+      w.complete = !w.cursor;
     }
-    return { components: [...components.values()], styles: [...styles.values()], enabled, looked: scope === 'page' ? 'the current page' : 'all pages', complete };
+    return { components: [...w.components.values()], styles: [...w.styles.values()], enabled: w.enabled, looked: w.looked, complete: w.complete, waiting };
   };
   const page = await run(wholeFile ? 'document' : 'page');
-  return wholeFile || page.components.length || page.styles.length ? page : run('document');
+  return wholeFile || page.components.length || page.styles.length || !page.complete ? page : run('document');
 }
 
 const isAccess = (e: unknown): e is FigmaApiError => e instanceof FigmaApiError && (e.code === 'figma_no_access' || e.code === 'figma_not_found');
@@ -134,16 +154,17 @@ export async function searchLibrary(args: LibraryArgs, deps: LibraryDeps): Promi
   freshCache(Date.now());
   const want = { components: args.kind !== 'style', styles: args.kind !== 'component' };
   const added = readState().libraries ?? [];
-  const used = await usedInFile(deps, !!args.wholeFile);
+  const end = Date.now() + CALL_STOP_MS;
+  const used = await usedInFile(deps, !!args.wholeFile, !!args.refresh);
   const wanted = new Map<string, { name?: string; from: string }>();
   for (const l of added) wanted.set(l.key, { name: l.name, from: 'added by the user' });
 
   const loaded = new Map<string, Library>();
   const refused: Array<{ library: string; why: string }> = [];
-  let stopped: FigmaApiError | undefined;
+  let stopped: FigmaApiError | undefined, late = false;
   const load = async (key: string) => {
     if (loaded.has(key) || refused.some((r) => r.library === link(key))) return;
-    try { loaded.set(key, await loadLibrary(key, !!args.refresh)); }
+    try { loaded.set(key, await within(loadLibrary(key, !!args.refresh), end)); }
     catch (e) { if (!isAccess(e)) throw e; refused.push({ library: link(key), why: 'Figma refused it: the account that made the token cannot open this library. The token may belong to another Figma account or team.' }); }
   };
   const unknown: string[] = [];
@@ -156,7 +177,7 @@ export async function searchLibrary(args: LibraryArgs, deps: LibraryDeps): Promi
         if ([...loaded.values()].some((l) => l.keys.has(u.key) || (u.setKey && l.keys.has(u.setKey)))) continue;
         const known = sourceOf.has(u.key);
         if (!known && (lookups >= MAX_LOOKUPS || idle >= MAX_IDLE_LOOKUPS)) { notLookedUp++; continue; }
-        const file = await libraryOf(u, what);
+        const file = await within(libraryOf(u, what), end);
         if (!known) { lookups++; idle = file && !wanted.has(file) ? 0 : idle + 1; }
         if (!file) { unknown.push(u.name); continue; }
         if (!wanted.has(file)) wanted.set(file, { from: 'used in the open file' });
@@ -164,9 +185,9 @@ export async function searchLibrary(args: LibraryArgs, deps: LibraryDeps): Promi
       }
     }
   } catch (e) {
-    if (!(e instanceof FigmaApiError)) throw e;
-    if (!loaded.size) throw e;
-    stopped = e;   // answer with what is there, and say why it is not everything
+    if (e instanceof TooLong) late = true;
+    else if (!(e instanceof FigmaApiError) || !loaded.size) throw e;
+    else stopped = e;   // answer with what is there, and say why it is not everything
   }
 
   const hits: Array<{ score: number; item: Item; library: string }> = [];
@@ -181,13 +202,15 @@ export async function searchLibrary(args: LibraryArgs, deps: LibraryDeps): Promi
   const enabled = used.enabled.filter((n) => !names.has(plain(n)));
 
   const gaps: string[] = [];
+  if (late) gaps.push('Figma is slow right now, so this is not everything yet. Call again: what was fetched is kept.');
   if (stopped) gaps.push(`Stopped early. ${stopped.message}`);
-  if (!loaded.size) gaps.push(`No library could be searched: ${used.components.length || used.styles.length ? 'Figma did not name a library this token can read for the library items in this file' : `${used.looked} of this file ${used.looked === 'all pages' ? 'use' : 'uses'} no library components or styles`}.`);
+  if (!loaded.size && !late && !used.waiting) gaps.push(`No library could be searched: ${used.components.length || used.styles.length ? 'Figma did not name a library this token can read for the library items in this file' : `${used.looked} of this file ${used.looked === 'all pages' ? 'use' : 'uses'} no library components or styles`}.`);
   if (enabled.length) gaps.push(`Switched on in this file, by name: ${enabled.slice(0, 20).join(', ')}. Figma gives Grip only these names, so Grip cannot tell whether they are among the libraries searched. If the user misses one, they add its link once: ${tokenCommand()} --add-library <link to the library file>.`);
   gaps.push(`A library that is switched on but neither used in this file nor holding variables is invisible to Grip. The user can add its link the same way${enabled.length ? '' : `: ${tokenCommand()} --add-library <link to the library file>`}.`);
   if (unknown.length) gaps.push(`${unknown.length} library item(s) in this file could not be traced (for example "${unknown[0]}"): no longer published, or in a library the token's account cannot open.`);
   if (notLookedUp) gaps.push(`${notLookedUp} library item(s) in this file were not traced, to spare Figma's request limit. If a library is missing here, call again to trace more.`);
-  if (!used.complete) gaps.push('The file is large and was not read to the end.');
+  if (used.waiting) gaps.push('Figma answered too slowly to list what this file uses. Its tab is probably in the background: ask the user to bring it to the front, then call again.');
+  else if (!used.complete) gaps.push('The file is large and was not read to the end. The next search goes on from here.');
 
   return {
     note: LIBRARY_NOTE,

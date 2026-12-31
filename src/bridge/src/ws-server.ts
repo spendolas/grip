@@ -2317,12 +2317,12 @@ export class PluginBridge extends EventEmitter {
 
   // Which file (and window) a call from this MCP session would reach right now; honours a per-call file
   // override like request() does. For bridge-side tools that need the file's identity before they send anything.
-  async resolveFile(mcpIn: McpSession): Promise<{ fileId: string; sessionId: string; fileName: string; fileKey: string | null; docDelta: boolean }> {
+  async resolveFile(mcpIn: McpSession): Promise<{ fileId: string; sessionId: string; fileName: string; fileKey: string | null; pageId: string; docDelta: boolean }> {
     this.track(mcpIn);
     const store = callContext.getStore();
     const mcp = store?.fileTarget ? this.probeFor(mcpIn, store.fileTarget) : mcpIn;
     const s = await this.sessionFor(mcp);
-    return { fileId: fileIdentity(s) ?? `window:${s.id}`, sessionId: s.id, fileName: s.fileName ?? '', fileKey: isRealFileKey(s.fileKey) ? s.fileKey : null, docDelta: !!s.capabilities?.includes('docDelta') };
+    return { fileId: fileIdentity(s) ?? `window:${s.id}`, sessionId: s.id, fileName: s.fileName ?? '', fileKey: isRealFileKey(s.fileKey) ? s.fileKey : null, pageId: s.currentPageId, docDelta: !!s.capabilities?.includes('docDelta') };
   }
 
   private dropSession(sessionId: string) {

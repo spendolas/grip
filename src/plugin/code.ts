@@ -3815,10 +3815,11 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       const setOf = (mc: ComponentNode) => {
         try { const p = mc.parent; return p && p.type === 'COMPONENT_SET' ? { setKey: (p as ComponentSetNode).key, setName: p.name } : {}; } catch (e) { return {}; }
       };
-      const breathe = () => new Promise((r) => setTimeout(r, 0));
+      const breathe = createYieldClock();
       const styleIdProps = ['fillStyleId', 'strokeStyleId', 'effectStyleId', 'gridStyleId', 'textStyleId'];
       const batchResolveCap = typeof params.maxResolve === 'number' && params.maxResolve > 0 ? params.maxResolve : 1500;
-      const TIME_BUDGET_MS = 45000;  // stop well before the 60s WS timeout
+      const t0 = Date.now();
+      const TIME_BUDGET_MS = typeof params.timeBudgetMs === 'number' ? Math.min(45000, Math.max(1000, params.timeBudgetMs)) : 45000;  // stop well before the 60s WS timeout
 
       // Resume an in-progress scan, or start a new one (walk the tree ONCE and
       // cache node refs so later pages don't re-walk).
@@ -3857,7 +3858,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       // Collect layers for this window, a few seconds at a time, until every page is listed.
       if (scan.page < scan.roots.length) {
         const c = await scanRoots(scan.roots, (n) => { scan.nodes.push(n); }, {
-          limit: createScanLimit(SCAN_BUDGET_MS), yieldNow: createYieldClock(), page: scan.page, node: scan.node,
+          limit: createScanLimit(Math.min(SCAN_BUDGET_MS, TIME_BUDGET_MS)), yieldNow: createYieldClock(), page: scan.page, node: scan.node,
         });
         scan.page = c.page; scan.node = c.node;
       }
@@ -3866,7 +3867,6 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
       // and wall-clock so one call never trips the timeout.
       const comps = new Map<string, { name: string; key: string; setKey?: string; setName?: string }>();
       const styles: Array<{ name: string; key: string; type: string }> = [];
-      const t0 = Date.now();
       let resolves = 0, processed = 0;
       const nodes = scan.nodes;
       while (scan.i < nodes.length) {
@@ -3884,7 +3884,7 @@ async function handle(method: ToolMethod, params: any, reqId?: string): Promise<
         if (n.type === 'INSTANCE') {
           try { const mc = await n.getMainComponentAsync(); resolves++; if (mc && (mc as any).remote && !comps.has(mc.key)) comps.set(mc.key, { name: mc.name, key: mc.key, ...setOf(mc) }); } catch (e) {}
         }
-        if (processed % 300 === 0) await breathe();
+        if (processed % 20 === 0) await breathe();
       }
       const done = scan.i >= nodes.length && scan.page >= scan.roots.length;
       if (done) _libScans.delete(scanId);

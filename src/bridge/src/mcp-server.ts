@@ -894,7 +894,7 @@ export function createSession(bridge: PluginBridge): LiveSession {
     if (name === 'search_library') {
       try {
         const f = await bridge.resolveFile(session);
-        return okResult(await searchLibrary(parsed.data as LibraryArgs, { fileName: f.fileName, usage: (p) => bridge.request('get_library_usage', p, session) }));
+        return okResult(await searchLibrary(parsed.data as LibraryArgs, { fileName: f.fileName, id: `${f.fileId}|${f.pageId}`, usage: (p) => bridge.request('get_library_usage', p, session) }));
       } catch (err) { return errorResult((err as Error).message); }
     }
 
